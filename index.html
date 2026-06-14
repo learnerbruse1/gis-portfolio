@@ -1,0 +1,1867 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Leaflet 交互地图 - 多底图 · POI标注 · 书签 · 测距</title>
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<!-- Font Awesome 6 图标 -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+<style>
+/* ============================================================
+   RESET & BASE
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  overflow: hidden;
+  background: #1a1a2e;
+}
+
+/* ============================================================
+   MAP CONTAINER
+   ============================================================ */
+#map {
+  width: 100%; height: 100%;
+  z-index: 1;
+}
+
+/* ============================================================
+   TOP TOOLBAR
+   ============================================================ */
+#toolbar {
+  position: absolute; top: 12px; right: 12px;
+  z-index: 1000;
+  display: flex; flex-direction: column; gap: 6px;
+}
+
+.tool-btn {
+  width: 38px; height: 38px;
+  border-radius: 8px; border: 2px solid rgba(0,0,0,.15);
+  background: #fff;
+  font-size: 17px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  transition: all .2s;
+  color: #333;
+  position: relative;
+}
+.tool-btn:hover { background: #f0f4ff; border-color: #4a90d9; }
+.tool-btn.active { background: #4a90d9; color: #fff; border-color: #4a90d9; }
+.tool-btn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute; right: 48px; top: 50%; transform: translateY(-50%);
+  background: #333; color: #fff; font-size: 12px; padding: 4px 10px;
+  border-radius: 4px; white-space: nowrap;
+  pointer-events: none; opacity: 0; transition: opacity .2s;
+}
+.tool-btn:hover[data-tooltip]::after { opacity: 1; }
+
+/* ============================================================
+   BOOKMARK PANEL (左侧)
+   ============================================================ */
+#bookmark-panel {
+  position: absolute; top: 12px; left: 12px;
+  z-index: 1000;
+  width: 260px;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 4px 20px rgba(0,0,0,.2);
+  overflow: hidden;
+  transition: transform .3s ease, opacity .3s ease;
+}
+#bookmark-panel.collapsed {
+  transform: translateX(-280px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+#bookmark-panel .panel-header {
+  background: linear-gradient(135deg, #2b3a67, #1a1a2e);
+  color: #fff; padding: 14px 16px;
+  font-size: 15px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px;
+}
+#bookmark-panel .panel-header i { font-size: 16px; }
+
+#bookmark-panel .panel-body {
+  max-height: 420px; overflow-y: auto; padding: 8px;
+}
+
+/* 天地图 Key 输入 */
+.key-input-row {
+  display: flex; gap: 6px; padding: 8px;
+  border-bottom: 1px solid #eee;
+}
+.key-input-row input {
+  flex: 1; padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
+  font-size: 12px; outline: none;
+}
+.key-input-row input:focus { border-color: #4a90d9; }
+.key-input-row button {
+  padding: 6px 12px; background: #4a90d9; color: #fff;
+  border: none; border-radius: 6px; font-size: 12px; cursor: pointer;
+  white-space: nowrap;
+}
+.key-input-row button:hover { background: #3a7bc8; }
+
+/* 书签列表 */
+.bookmark-category {
+  font-size: 11px; color: #999; padding: 8px 8px 4px;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.bookmark-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 10px; border-radius: 8px;
+  cursor: pointer; transition: background .15s;
+  font-size: 13px;
+}
+.bookmark-item:hover { background: #f0f4ff; }
+.bookmark-item i { width: 18px; text-align: center; color: #4a90d9; font-size: 14px; }
+.bookmark-item .bm-coords { font-size: 10px; color: #aaa; margin-left: auto; }
+
+/* 面板折叠按钮 */
+#toggle-bookmark {
+  position: absolute; top: 12px; left: 280px;
+  z-index: 1001;
+  width: 32px; height: 32px;
+  border-radius: 8px; border: 2px solid rgba(0,0,0,.15);
+  background: #fff; cursor: pointer;
+  font-size: 14px; color: #333;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  transition: left .3s ease;
+}
+#toggle-bookmark.moved { left: 12px; }
+
+/* ============================================================
+   BOTTOM INFO BAR
+   ============================================================ */
+#info-bar {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 1000;
+  display: flex; gap: 12px; align-items: center;
+  background: rgba(255,255,255,.92);
+  backdrop-filter: blur(8px);
+  padding: 8px 18px; border-radius: 20px;
+  box-shadow: 0 2px 12px rgba(0,0,0,.15);
+  font-size: 13px; color: #333;
+}
+#info-bar .coord-label { font-weight: 600; margin-right: 4px; color: #666; }
+#info-bar .coord-value { font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace; }
+#info-bar .divider { width: 1px; background: #ddd; }
+#info-bar .zoom-badge {
+  background: #4a90d9; color: #fff; padding: 2px 10px; border-radius: 10px;
+  font-weight: 600; font-size: 12px;
+}
+
+/* ============================================================
+   MEASUREMENT TOOLTIP
+   ============================================================ */
+.measure-tooltip {
+  background: rgba(0,0,0,.78); color: #fff;
+  border: none; border-radius: 6px;
+  padding: 4px 10px; font-size: 12px;
+  font-weight: 600; white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0,0,0,.3);
+}
+.measure-tooltip::before {
+  border-top-color: rgba(0,0,0,.78) !important;
+}
+
+/* ============================================================
+   CUSTOM POI MARKER STYLES
+   ============================================================ */
+.custom-marker {
+  width: 36px; height: 44px; position: relative;
+}
+.custom-marker .marker-pin {
+  position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+  width: 32px; height: 32px; border-radius: 50% 50% 50% 0;
+  transform-origin: center; rotate: -45deg;
+  border: 3px solid #fff;
+  box-shadow: 0 3px 10px rgba(0,0,0,.35);
+}
+.custom-marker .marker-icon-inner {
+  position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+  width: 22px; height: 22px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 11px;
+  z-index: 1;
+}
+
+/* POI 类型颜色 */
+.marker-scenic  .marker-pin { background: #e74c3c; }
+.marker-scenic  .marker-icon-inner { background: #c0392b; }
+.marker-food    .marker-pin { background: #f39c12; }
+.marker-food    .marker-icon-inner { background: #e67e22; }
+.marker-hotel   .marker-pin { background: #3498db; }
+.marker-hotel   .marker-icon-inner { background: #2980b9; }
+.marker-transit .marker-pin { background: #2ecc71; }
+.marker-transit .marker-icon-inner { background: #27ae60; }
+.marker-shop    .marker-pin { background: #9b59b6; }
+.marker-shop    .marker-icon-inner { background: #8e44ad; }
+
+/* 测量标记点 */
+.measure-marker {
+  width: 14px; height: 14px;
+  background: #ff4444;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0,0,0,.4);
+}
+.measure-start {
+  background: #4caf50;
+  width: 16px; height: 16px;
+}
+
+/* ============================================================
+   LEAFLET OVERRIDES
+   ============================================================ */
+.leaflet-control-layers { border-radius: 10px !important; }
+.leaflet-control-layers-expanded {
+  padding: 8px 10px !important;
+  font-size: 13px !important;
+}
+.leaflet-control-layers-selector { margin-right: 6px !important; }
+
+.leaflet-control-scale { margin-bottom: 60px !important; }
+
+.leaflet-popup-content-wrapper {
+  border-radius: 10px !important;
+  box-shadow: 0 4px 16px rgba(0,0,0,.2) !important;
+}
+.leaflet-popup-content {
+  margin: 10px 14px !important;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+}
+
+/* 测量线条样式 */
+.measure-line {
+  stroke: #ff4444;
+  stroke-width: 2.5;
+  stroke-dasharray: 8 4;
+  fill: none;
+}
+.measure-line-guide {
+  stroke: #ff4444;
+  stroke-width: 2;
+  stroke-dasharray: 4 6;
+  fill: none;
+  opacity: .6;
+}
+
+/* ============================================================
+   SCROLLBAR
+   ============================================================ */
+.panel-body::-webkit-scrollbar { width: 5px; }
+.panel-body::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+.panel-body::-webkit-scrollbar-track { background: transparent; }
+
+/* ============================================================
+   GIS ANALYSIS: LEGEND, CHOROPLETH, PROPORTIONAL SYMBOLS
+   ============================================================ */
+/* 图例面板 */
+#legend-panel {
+  position: absolute; bottom: 80px; right: 12px;
+  z-index: 1000;
+  background: rgba(255,255,255,.94);
+  backdrop-filter: blur(8px);
+  border-radius: 10px;
+  box-shadow: 0 4px 20px rgba(0,0,0,.18);
+  padding: 14px 16px;
+  font-size: 12px;
+  min-width: 170px;
+  display: none;  /* 默认隐藏，加载数据后显示 */
+}
+#legend-panel.visible { display: block; }
+#legend-panel .legend-title {
+  font-weight: 700; font-size: 13px; margin-bottom: 10px;
+  color: #333; text-align: center;
+}
+#legend-panel .legend-row {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 5px;
+}
+#legend-panel .legend-color {
+  width: 20px; height: 14px; border-radius: 3px;
+  flex-shrink: 0; border: 1px solid rgba(0,0,0,.12);
+}
+#legend-panel .legend-label {
+  color: #555; font-size: 11px; flex: 1;
+}
+#legend-panel .legend-size {
+  display: flex; align-items: center; gap: 6px; margin: 6px 0 3px;
+}
+#legend-panel .legend-circle {
+  border-radius: 50%; flex-shrink: 0;
+  border: 2px solid rgba(52,152,219,.7);
+  background: rgba(52,152,219,.25);
+  display: inline-block;
+}
+#legend-panel .legend-divider {
+  border-top: 1px dashed #ddd; margin: 8px 0;
+}
+
+/* 面要素默认 & 悬停样式 */
+.choropleth-feature {
+  fill-opacity: 0.75;
+  stroke: #fff;
+  stroke-width: 1.2;
+  transition: fill-opacity .2s, stroke-width .2s;
+}
+.choropleth-feature:hover {
+  fill-opacity: 0.95;
+  stroke: #333;
+  stroke-width: 2.5;
+}
+
+/* 信息跟随提示 */
+#feature-info {
+  position: absolute; bottom: 80px; left: 50%;
+  transform: translateX(-50%);
+  z-index: 1001;
+  background: rgba(30,30,40,.9); color: #fff;
+  padding: 8px 16px; border-radius: 8px;
+  font-size: 12px; font-weight: 600;
+  pointer-events: none;
+  opacity: 0; transition: opacity .15s;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(0,0,0,.3);
+}
+#feature-info.show { opacity: 1; }
+
+/* 比例符号圆 */
+.prop-symbol {
+  stroke: #2c3e50;
+  stroke-width: 2;
+  fill-opacity: 0.55;
+  transition: fill-opacity .2s, stroke-width .2s;
+}
+.prop-symbol:hover {
+  fill-opacity: 0.85;
+  stroke-width: 3.5;
+}
+
+/* 分析工具按钮 */
+#btn-gis-analysis {
+  width: 38px; height: 38px;
+  border-radius: 8px; border: 2px solid rgba(0,0,0,.15);
+  background: #fff;
+  font-size: 16px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  transition: all .2s;
+  color: #333;
+}
+#btn-gis-analysis:hover { background: #f0f4ff; border-color: #e67e22; }
+#btn-gis-analysis.active { background: #e67e22; color: #fff; border-color: #e67e22; }
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width: 600px) {
+  #bookmark-panel { width: 240px; }
+  #toggle-bookmark { left: 260px; }
+  #info-bar { font-size: 11px; padding: 6px 12px; gap: 8px; }
+  .tool-btn { width: 34px; height: 34px; font-size: 15px; }
+}
+</style>
+</head>
+<body>
+
+<!-- =========================================================
+     MAP
+     ========================================================= -->
+<div id="map"></div>
+
+<!-- =========================================================
+     TOOLBAR (右侧工具按钮)
+     ========================================================= -->
+<div id="toolbar">
+  <button class="tool-btn" id="btn-measure" data-tooltip="距离测量" title="距离测量 (快捷键: M)">
+    <i class="fa-solid fa-ruler"></i>
+  </button>
+  <button class="tool-btn" id="btn-locate" data-tooltip="定位到我的位置" title="定位到我的位置">
+    <i class="fa-solid fa-location-crosshairs"></i>
+  </button>
+  <button class="tool-btn" id="btn-fullscreen" data-tooltip="全屏" title="全屏">
+    <i class="fa-solid fa-expand"></i>
+  </button>
+  <button class="tool-btn" id="btn-reset" data-tooltip="重置视角" title="重置视角">
+    <i class="fa-solid fa-house"></i>
+  </button>
+  <button class="tool-btn" id="btn-gis-analysis" data-tooltip="GIS 专题分析" title="GIS 专题分析 (分级设色 + 比例符号)">
+    <i class="fa-solid fa-layer-group"></i>
+  </button>
+</div>
+
+<!-- =========================================================
+     BOOKMARK PANEL (左侧书签面板)
+     ========================================================= -->
+<button id="toggle-bookmark" title="显示/隐藏书签">
+  <i class="fa-solid fa-bookmark"></i>
+</button>
+
+<div id="bookmark-panel">
+  <div class="panel-header">
+    <i class="fa-solid fa-bookmark"></i> 地图书签
+  </div>
+  <!-- 天地图 Key 输入 -->
+  <div class="key-input-row">
+    <input type="text" id="tianditu-key" placeholder="输入天地图 Key（可选）" />
+    <button id="btn-apply-key" title="应用Key并刷新天地图图层">应用</button>
+  </div>
+  <div class="panel-body" id="bookmark-list">
+    <!-- JS 动态生成 -->
+  </div>
+  <div style="padding:8px;border-top:1px solid #eee;">
+    <button id="btn-save-bookmark" style="width:100%;padding:8px;background:#4a90d9;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;">
+      <i class="fa-solid fa-plus"></i> 保存当前视角为书签
+    </button>
+  </div>
+</div>
+
+<!-- =========================================================
+     BOTTOM INFO BAR (底部坐标 & 比例尺)
+     ========================================================= -->
+<div id="info-bar">
+  <span class="coord-label">📍 经度</span>
+  <span class="coord-value" id="lng-display">--</span>
+  <span class="divider">&nbsp;</span>
+  <span class="coord-label">纬度</span>
+  <span class="coord-value" id="lat-display">--</span>
+  <span class="divider">&nbsp;</span>
+  <span class="zoom-badge" id="zoom-display">Z 5</span>
+</div>
+
+<!-- =========================================================
+     GIS 图例面板
+     ========================================================= -->
+<div id="legend-panel">
+  <div class="legend-title" id="legend-title">分级设色图例</div>
+  <div id="legend-colors"></div>
+  <div class="legend-divider"></div>
+  <div class="legend-title" style="font-size:12px;">比例符号图例</div>
+  <div id="legend-sizes"></div>
+</div>
+
+<!-- 要素悬停信息提示 -->
+<div id="feature-info"></div>
+
+<!-- =========================================================
+     SCRIPTS
+     ========================================================= -->
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+/* ============================================================
+   0. 天地图 Key 管理
+   ============================================================ */
+let TIANDITU_KEY = localStorage.getItem('tianditu_key') || '';
+
+// 尝试从 localStorage 恢复 key
+if (TIANDITU_KEY) {
+  document.getElementById('tianditu-key').value = TIANDITU_KEY;
+}
+
+document.getElementById('btn-apply-key').addEventListener('click', () => {
+  const val = document.getElementById('tianditu-key').value.trim();
+  TIANDITU_KEY = val;
+  localStorage.setItem('tianditu_key', val);
+  // 刷新天地图图层
+  rebuildTiandituLayers();
+  alert(val ? '天地图 Key 已保存，正在刷新图层...' : 'Key 已清空，天地图图层暂不可用');
+});
+
+/* ============================================================
+   1. 地图初始化
+   ============================================================ */
+const BEIJING_CENTER = [39.9042, 116.4074];
+const DEFAULT_ZOOM = 12;
+
+const map = L.map('map', {
+  center: BEIJING_CENTER,
+  zoom: DEFAULT_ZOOM,
+  zoomControl: true,
+  preferCanvas: true,       // 大量 Marker 时性能更好
+  attributionControl: true,
+}).on('load', () => {
+  console.log('✅ 地图加载完成');
+});
+
+// ============================================================
+// 比例尺控件
+// ============================================================
+L.control.scale({
+  metric: true,
+  imperial: false,
+  position: 'bottomleft',
+  maxWidth: 200,
+}).addTo(map);
+
+// ============================================================
+// 底部坐标 & 缩放级别显示
+// ============================================================
+const lngEl = document.getElementById('lng-display');
+const latEl = document.getElementById('lat-display');
+const zoomEl = document.getElementById('zoom-display');
+
+function updateCoordInfo(e) {
+  const { lat, lng } = e.latlng;
+  lngEl.textContent = lng.toFixed(6);
+  latEl.textContent = lat.toFixed(6);
+}
+function updateZoomInfo() {
+  zoomEl.textContent = 'Z ' + map.getZoom();
+}
+
+map.on('mousemove', updateCoordInfo);
+map.on('zoomend', updateZoomInfo);
+
+// 初始显示
+const initCenter = map.getCenter();
+lngEl.textContent = initCenter.lng.toFixed(6);
+latEl.textContent = initCenter.lat.toFixed(6);
+zoomEl.textContent = 'Z ' + map.getZoom();
+
+/* ============================================================
+   2. 底图图层定义
+   ============================================================ */
+
+// --- OSM 系列 (免 Key) ---
+const osmStandard = L.tileLayer(
+  'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19,
+  }
+);
+
+const cartoLight = L.tileLayer(
+  'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  {
+    attribution: '&copy; <a href="https://carto.com/">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 19,
+  }
+);
+
+const cartoDark = L.tileLayer(
+  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  {
+    attribution: '&copy; <a href="https://carto.com/">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 19,
+  }
+);
+
+const esriImagery = L.tileLayer(
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  {
+    attribution: '&copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, etc.',
+    maxZoom: 18,
+  }
+);
+
+// --- 天地图系列 (需 Key) ---
+let tiandituVec = null;
+let tiandituCva = null;
+let tiandituImg = null;
+let tiandituCia = null;
+let tiandituTer = null;
+let tiandituCta = null;
+
+function createTiandituLayer(layer, matrixSet, maxZoom) {
+  if (!TIANDITU_KEY) return null;
+  return L.tileLayer(
+    `https://t{s}.tianditu.gov.cn/${layer}/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=default&TILEMATRIXSET=${matrixSet}&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${TIANDITU_KEY}`,
+    {
+      attribution: '&copy; 天地图',
+      subdomains: ['0','1','2','3','4','5','6','7'],
+      maxZoom: maxZoom,
+    }
+  );
+}
+
+function buildTiandituLayers() {
+  if (!TIANDITU_KEY) return;
+  tiandituVec = createTiandituLayer('vec', 'w', 18);
+  tiandituCva = createTiandituLayer('cva', 'w', 18);
+  tiandituImg = createTiandituLayer('img', 'w', 18);
+  tiandituCia = createTiandituLayer('cia', 'w', 18);
+  tiandituTer = createTiandituLayer('ter', 'w', 14);
+  tiandituCta = createTiandituLayer('cta', 'w', 14);
+}
+
+buildTiandituLayers();
+
+// --- 天地图组合图层组 ---
+function getTiandituVecGroup() {
+  if (!tiandituVec || !tiandituCva) return null;
+  return L.layerGroup([tiandituVec, tiandituCva]);
+}
+
+function getTiandituImgGroup() {
+  if (!tiandituImg || !tiandituCia) return null;
+  return L.layerGroup([tiandituImg, tiandituCia]);
+}
+
+function getTiandituTerGroup() {
+  if (!tiandituTer || !tiandituCta) return null;
+  return L.layerGroup([tiandituTer, tiandituCta]);
+}
+
+// ============================================================
+// 构建底图对象集
+// ============================================================
+function buildBaseMaps() {
+  const baseMaps = {
+    '🗺️ OpenStreetMap': osmStandard,
+    '🌞 Carto 浅色': cartoLight,
+    '🌙 Carto 深色': cartoDark,
+    '🛰️ Esri 卫星': esriImagery,
+  };
+
+  const tdVec = getTiandituVecGroup();
+  const tdImg = getTiandituImgGroup();
+  const tdTer = getTiandituTerGroup();
+
+  if (tdVec) baseMaps['🇨🇳 天地图·矢量'] = tdVec;
+  if (tdImg) baseMaps['🇨🇳 天地图·卫星'] = tdImg;
+  if (tdTer) baseMaps['🇨🇳 天地图·地形'] = tdTer;
+
+  return baseMaps;
+}
+
+let baseMaps = buildBaseMaps();
+let layerControl = L.control.layers(baseMaps, null, { position: 'topright', collapsed: false }).addTo(map);
+
+// 默认加载 OSM
+osmStandard.addTo(map);
+
+// 收集当前已注册的 overlay 图层（以便重建图层控件时保留）
+function collectOverlays() {
+  const overlays = {};
+  // 从现有 layerControl 中无法直接读取，用标志位判断
+  // 这里我们始终重建 overlay 注册
+  return overlays;
+}
+
+function rebuildTiandituLayers() {
+  buildTiandituLayers();
+
+  // 移除旧的图层控件
+  map.removeControl(layerControl);
+
+  // 重建 baseMaps
+  baseMaps = buildBaseMaps();
+
+  // 创建新的图层控件
+  layerControl = L.control.layers(baseMaps, null, { position: 'topright', collapsed: false }).addTo(map);
+
+  // 重新注册所有 overlay
+  layerControl.addOverlay(poiLayerGroup, '📍 POI 标注');
+  Object.keys(POI_CATEGORIES).forEach(catKey => {
+    const catGroup = L.layerGroup();
+    catGroup._poiGroup = true;
+    POI_DATA.filter(p => p.cat === catKey).forEach(poi => {
+      const icon = createPoiIcon(poi.cat, { size: 26 });
+      const cat = POI_CATEGORIES[poi.cat];
+      const marker = L.marker([poi.lat, poi.lng], { icon })
+        .bindPopup(`<b>${cat.label.split(' ')[0]} ${poi.name}</b><br/>${poi.desc}<br/>📍 ${poi.addr}`)
+        .bindTooltip(poi.name, { direction: 'top', offset: [0, -24] });
+      catGroup.addLayer(marker);
+    });
+    layerControl.addOverlay(catGroup, `${POI_CATEGORIES[catKey].label}`);
+  });
+
+  // 如果有 key，自动切换到天地图矢量底图
+  const tdVec = getTiandituVecGroup();
+  if (tdVec && TIANDITU_KEY) {
+    // 移除当前所有底图 tile layer
+    map.eachLayer(layer => {
+      if (layer instanceof L.TileLayer && !layer._url.includes('tianditu')) {
+        map.removeLayer(layer);
+      }
+    });
+    tdVec.addTo(map);
+  }
+}
+
+/* ============================================================
+   3. POI 数据 & 标注
+   ============================================================ */
+
+// POI 分类定义
+const POI_CATEGORIES = {
+  scenic:  { label: '🏛️ 景点', color: '#e74c3c', icon: 'fa-monument' },
+  food:    { label: '🍽️ 餐饮', color: '#f39c12', icon: 'fa-utensils' },
+  hotel:   { label: '🏨 酒店', color: '#3498db', icon: 'fa-hotel' },
+  transit: { label: '🚇 交通', color: '#2ecc71', icon: 'fa-train-subway' },
+  shop:    { label: '🛍️ 购物', color: '#9b59b6', icon: 'fa-cart-shopping' },
+};
+
+// POI 数据 (北京及周边)
+const POI_DATA = [
+  // ---- 景点 ----
+  { cat:'scenic', name:'故宫博物院', lat:39.9163, lng:116.3972, desc:'明清两代皇家宫殿，世界文化遗产', addr:'北京市东城区景山前街4号' },
+  { cat:'scenic', name:'天安门广场', lat:39.9054, lng:116.3976, desc:'世界上最大的城市广场', addr:'北京市东城区' },
+  { cat:'scenic', name:'颐和园',    lat:39.9999, lng:116.2755, desc:'清代皇家园林，中国园林典范', addr:'北京市海淀区' },
+  { cat:'scenic', name:'天坛公园',  lat:39.8822, lng:116.4066, desc:'明清皇帝祭天场所', addr:'北京市东城区' },
+  { cat:'scenic', name:'八达岭长城',lat:40.3597, lng:116.0200, desc:'明长城精华段，世界奇迹', addr:'北京市延庆区' },
+  { cat:'scenic', name:'鸟巢',      lat:39.9918, lng:116.3904, desc:'2008北京奥运会主体育场', addr:'北京市朝阳区' },
+
+  // ---- 餐饮 ----
+  { cat:'food', name:'全聚德烤鸭(前门店)', lat:39.8950, lng:116.3970, desc:'北京烤鸭老字号', addr:'北京市东城区前门大街30号' },
+  { cat:'food', name:'东来顺饭庄', lat:39.9175, lng:116.4083, desc:'百年清真涮肉老店', addr:'北京市东城区王府井大街' },
+  { cat:'food', name:'护国寺小吃', lat:39.9365, lng:116.3678, desc:'老北京传统小吃集锦', addr:'北京市西城区护国寺街' },
+  { cat:'food', name:'大董烤鸭(工体店)', lat:39.9312, lng:116.4440, desc:'新派意境菜，烤鸭名店', addr:'北京市朝阳区工人体育场' },
+
+  // ---- 酒店 ----
+  { cat:'hotel', name:'北京饭店',    lat:39.9120, lng:116.4100, desc:'百年历史五星酒店，毗邻故宫', addr:'北京市东城区东长安街33号' },
+  { cat:'hotel', name:'王府半岛酒店',lat:39.9155, lng:116.4125, desc:'王府井核心地段奢华酒店', addr:'北京市东城区王府井金鱼胡同8号' },
+  { cat:'hotel', name:'国贸大酒店',  lat:39.9087, lng:116.4605, desc:'CBD地标云端酒店', addr:'北京市朝阳区建国门外大街1号' },
+
+  // ---- 交通 ----
+  { cat:'transit', name:'北京站',      lat:39.9047, lng:116.4273, desc:'京沪/京哈线枢纽站', addr:'北京市东城区' },
+  { cat:'transit', name:'北京南站',    lat:39.8650, lng:116.3790, desc:'京津/京沪高铁起点', addr:'北京市丰台区' },
+  { cat:'transit', name:'首都国际机场',lat:40.0799, lng:116.6031, desc:'中国最繁忙的国际空港', addr:'北京市朝阳区' },
+  { cat:'transit', name:'大兴国际机场',lat:39.5098, lng:116.4105, desc:'新世界七大奇迹之首', addr:'北京市大兴区' },
+
+  // ---- 购物 ----
+  { cat:'shop', name:'王府井步行街', lat:39.9143, lng:116.4105, desc:'北京最繁华商业街', addr:'北京市东城区' },
+  { cat:'shop', name:'三里屯太古里', lat:39.9325, lng:116.4543, desc:'潮流时尚聚集地', addr:'北京市朝阳区' },
+  { cat:'shop', name:'SKP',          lat:39.9098, lng:116.4710, desc:'亚洲顶奢百货', addr:'北京市朝阳区建国路87号' },
+  { cat:'shop', name:'西单大悦城',  lat:39.9112, lng:116.3731, desc:'年轻潮流购物中心', addr:'北京市西城区西单北大街' },
+];
+
+// 创建自定义图标
+function createPoiIcon(category, options = {}) {
+  const cat = POI_CATEGORIES[category];
+  const size = options.size || 30;
+  const pinSize = size * 0.88;
+  const innerSize = size * 0.6;
+
+  return L.divIcon({
+    className: `custom-marker marker-${category}`,
+    html: `
+      <div class="custom-marker" style="width:${size}px;height:${size*1.25}px;">
+        <div class="marker-pin" style="width:${pinSize}px;height:${pinSize}px;"></div>
+        <div class="marker-icon-inner" style="width:${innerSize}px;height:${innerSize}px;">
+          <i class="fa-solid ${cat.icon}" style="font-size:${innerSize*0.45}px;"></i>
+        </div>
+      </div>`,
+    iconSize: [size, size * 1.25],
+    iconAnchor: [size / 2, size * 1.25],
+    popupAnchor: [0, -(size * 1.15)],
+    tooltipAnchor: [0, -(size * 0.7)],
+  });
+}
+
+// POI 图层组
+const poiLayerGroup = L.layerGroup();
+poiLayerGroup._poiGroup = true;  // 标记为 overlay
+
+// 添加所有 POI
+POI_DATA.forEach(poi => {
+  const icon = createPoiIcon(poi.cat);
+  const cat = POI_CATEGORIES[poi.cat];
+
+  const marker = L.marker([poi.lat, poi.lng], { icon })
+    .bindPopup(`
+      <div style="min-width:180px;">
+        <h3 style="margin:0 0 6px;font-size:15px;color:#333;">
+          ${cat.label.split(' ')[0]} ${poi.name}
+        </h3>
+        <p style="margin:0 0 4px;color:#666;font-size:12px;line-height:1.5;">${poi.desc}</p>
+        <p style="margin:0;color:#999;font-size:11px;">📍 ${poi.addr}</p>
+        <p style="margin:4px 0 0;color:#aaa;font-size:10px;">
+          🗺️ ${poi.lat.toFixed(4)}, ${poi.lng.toFixed(4)}
+        </p>
+        <a href="https://www.google.com/maps?q=${poi.lat},${poi.lng}"
+           target="_blank"
+           style="display:inline-block;margin-top:6px;font-size:12px;color:#4a90d9;text-decoration:none;">
+          🔗 在 Google 地图中查看
+        </a>
+      </div>
+    `)
+    .bindTooltip(`${cat.label.split(' ')[0]} ${poi.name}`, {
+      direction: 'top',
+      offset: [0, -28],
+      opacity: 0.9,
+    });
+
+  marker._poiCategory = poi.cat;
+  poiLayerGroup.addLayer(marker);
+});
+
+poiLayerGroup.addTo(map);
+
+// POI overlay 注册到图层控件
+layerControl.addOverlay(poiLayerGroup, '📍 POI 标注');
+
+// 按分类创建独立 overlay
+Object.keys(POI_CATEGORIES).forEach(catKey => {
+  const catGroup = L.layerGroup();
+  catGroup._poiGroup = true;
+  POI_DATA.filter(p => p.cat === catKey).forEach(poi => {
+    const icon = createPoiIcon(poi.cat, { size: 26 });
+    const cat = POI_CATEGORIES[poi.cat];
+    const marker = L.marker([poi.lat, poi.lng], { icon })
+      .bindPopup(`<b>${cat.label.split(' ')[0]} ${poi.name}</b><br/>${poi.desc}<br/>📍 ${poi.addr}`)
+      .bindTooltip(poi.name, { direction: 'top', offset: [0, -24] });
+    catGroup.addLayer(marker);
+  });
+  layerControl.addOverlay(catGroup, `${POI_CATEGORIES[catKey].label}`);
+});
+
+/* ============================================================
+   4. 书签系统
+   ============================================================ */
+const BOOKMARKS = [
+  {
+    category: '🏙️ 中国城市',
+    items: [
+      { name: '北京 · 天安门',    lat: 39.9054, lng: 116.3976, zoom: 15, icon: 'fa-landmark' },
+      { name: '上海 · 外滩',      lat: 31.2400, lng: 121.4900, zoom: 15, icon: 'fa-city' },
+      { name: '广州 · 珠江新城',  lat: 23.1190, lng: 113.3250, zoom: 14, icon: 'fa-building' },
+      { name: '成都 · 宽窄巷子',  lat: 30.6688, lng: 104.0557, zoom: 15, icon: 'fa-store' },
+      { name: '杭州 · 西湖',      lat: 30.2440, lng: 120.1460, zoom: 14, icon: 'fa-water' },
+      { name: '西安 · 钟楼',      lat: 34.2610, lng: 108.9423, zoom: 15, icon: 'fa-clock' },
+      { name: '深圳 · 福田CBD',   lat: 22.5431, lng: 114.0579, zoom: 14, icon: 'fa-city' },
+      { name: '重庆 · 解放碑',    lat: 29.5603, lng: 106.5730, zoom: 15, icon: 'fa-monument' },
+    ]
+  },
+  {
+    category: '🌍 世界地标',
+    items: [
+      { name: '巴黎 · 埃菲尔铁塔', lat: 48.8584, lng: 2.2945, zoom: 16, icon: 'fa-landmark' },
+      { name: '纽约 · 自由女神像', lat: 40.6892, lng: -74.0445, zoom: 16, icon: 'fa-monument' },
+      { name: '伦敦 · 大本钟',     lat: 51.5007, lng: -0.1246, zoom: 16, icon: 'fa-clock' },
+      { name: '东京 · 东京塔',     lat: 35.6586, lng: 139.7454, zoom: 16, icon: 'fa-tower' },
+      { name: '悉尼 · 歌剧院',     lat: -33.8568, lng: 151.2153, zoom: 16, icon: 'fa-sailboat' },
+    ]
+  },
+  {
+    category: '📍 当前视图',
+    items: [
+      { name: '北京 · 故宫',   lat: 39.9163, lng: 116.3972, zoom: 15, icon: 'fa-dragon' },
+      { name: '北京 · 颐和园', lat: 39.9999, lng: 116.2755, zoom: 15, icon: 'fa-tree' },
+      { name: '北京 · CBD',    lat: 39.9087, lng: 116.4605, zoom: 14, icon: 'fa-building' },
+    ]
+  }
+];
+
+// 渲染书签列表
+const bookmarkListEl = document.getElementById('bookmark-list');
+
+BOOKMARKS.forEach(section => {
+  const catDiv = document.createElement('div');
+  catDiv.className = 'bookmark-category';
+  catDiv.textContent = section.category;
+  bookmarkListEl.appendChild(catDiv);
+
+  section.items.forEach(bm => {
+    const itemDiv = document.createElement('div');
+    itemDiv.className = 'bookmark-item';
+    itemDiv.innerHTML = `
+      <i class="fa-solid ${bm.icon}"></i>
+      <span>${bm.name}</span>
+      <span class="bm-coords">${bm.lat.toFixed(2)}, ${bm.lng.toFixed(2)}</span>
+    `;
+    itemDiv.addEventListener('click', () => {
+      flyToBookmark(bm);
+    });
+    bookmarkListEl.appendChild(itemDiv);
+  });
+});
+
+function flyToBookmark(bm) {
+  map.flyTo([bm.lat, bm.lng], bm.zoom, {
+    duration: 1.5,
+    easeLinearity: 0.25,
+  });
+  // 短暂高亮效果
+  const pulse = L.circleMarker([bm.lat, bm.lng], {
+    radius: 16,
+    color: '#4a90d9',
+    fillColor: '#4a90d9',
+    fillOpacity: 0.3,
+    weight: 2,
+  }).addTo(map);
+  setTimeout(() => {
+    // 缩放脉冲
+    pulse.setRadius(40);
+    pulse.setStyle({ fillOpacity: 0, weight: 0 });
+    setTimeout(() => map.removeLayer(pulse), 600);
+  }, 300);
+}
+
+// ---- 动态书签 (用户保存的视角) ----
+const DYNAMIC_BOOKMARKS_KEY = 'leaflet_user_bookmarks';
+
+function loadDynamicBookmarks() {
+  try {
+    const raw = localStorage.getItem(DYNAMIC_BOOKMARKS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveDynamicBookmarks(list) {
+  localStorage.setItem(DYNAMIC_BOOKMARKS_KEY, JSON.stringify(list));
+}
+
+function renderDynamicBookmarks() {
+  // 移除旧的动态书签区域
+  const oldSection = document.getElementById('dynamic-bookmark-section');
+  if (oldSection) oldSection.remove();
+
+  const dynamicList = loadDynamicBookmarks();
+  if (dynamicList.length === 0) return;
+
+  const section = document.createElement('div');
+  section.id = 'dynamic-bookmark-section';
+
+  const catDiv = document.createElement('div');
+  catDiv.className = 'bookmark-category';
+  catDiv.textContent = '📌 我的书签';
+  section.appendChild(catDiv);
+
+  dynamicList.forEach((bm, idx) => {
+    const itemDiv = document.createElement('div');
+    itemDiv.className = 'bookmark-item';
+    itemDiv.innerHTML = `
+      <i class="fa-solid fa-thumbtack"></i>
+      <span>${escapeHtml(bm.name)}</span>
+      <span class="bm-coords">${bm.lat.toFixed(2)}, ${bm.lng.toFixed(2)}</span>
+      <i class="fa-solid fa-xmark" style="font-size:10px;color:#ccc;cursor:pointer;margin-left:4px;"
+         title="删除此书签"></i>
+    `;
+    // 点击定位
+    itemDiv.addEventListener('click', (e) => {
+      // 排除删除按钮
+      if (e.target.closest('.fa-xmark')) return;
+      flyToBookmark(bm);
+    });
+    // 删除按钮
+    itemDiv.querySelector('.fa-xmark').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const list = loadDynamicBookmarks();
+      list.splice(idx, 1);
+      saveDynamicBookmarks(list);
+      renderDynamicBookmarks();
+    });
+    section.appendChild(itemDiv);
+  });
+
+  bookmarkListEl.appendChild(section);
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// "保存当前视角" 按钮
+document.getElementById('btn-save-bookmark').addEventListener('click', () => {
+  const center = map.getCenter();
+  const zoom = map.getZoom();
+  const name = prompt('请输入书签名称：', `视角 (Z${zoom})`);
+  if (!name || !name.trim()) return;
+
+  const newBm = {
+    name: name.trim(),
+    lat: parseFloat(center.lat.toFixed(6)),
+    lng: parseFloat(center.lng.toFixed(6)),
+    zoom: zoom,
+    icon: 'fa-thumbtack',
+  };
+
+  const list = loadDynamicBookmarks();
+  list.push(newBm);
+  saveDynamicBookmarks(list);
+  renderDynamicBookmarks();
+
+  console.log(`🔖 书签已保存: "${newBm.name}" (${newBm.lat}, ${newBm.lng}, Z${newBm.zoom})`);
+});
+
+// 初始渲染动态书签
+renderDynamicBookmarks();
+
+/* ============================================================
+   5. 工具按钮事件
+   ============================================================ */
+
+// --- 书签面板折叠 ---
+const bookmarkPanel = document.getElementById('bookmark-panel');
+const toggleBtn = document.getElementById('toggle-bookmark');
+let panelVisible = true;
+
+toggleBtn.addEventListener('click', () => {
+  panelVisible = !panelVisible;
+  if (panelVisible) {
+    bookmarkPanel.classList.remove('collapsed');
+    toggleBtn.classList.remove('moved');
+    toggleBtn.querySelector('i').className = 'fa-solid fa-bookmark';
+  } else {
+    bookmarkPanel.classList.add('collapsed');
+    toggleBtn.classList.add('moved');
+    toggleBtn.querySelector('i').className = 'fa-solid fa-bookmark';
+  }
+});
+
+// --- 全屏 ---
+document.getElementById('btn-fullscreen').addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    document.body.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen();
+  }
+});
+
+// --- 定位 ---
+document.getElementById('btn-locate').addEventListener('click', () => {
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const { latitude, longitude } = pos.coords;
+        map.flyTo([latitude, longitude], 15, { duration: 1.2 });
+
+        // 用户位置标记
+        const userMarker = L.circleMarker([latitude, longitude], {
+          radius: 10,
+          color: '#4a90d9',
+          fillColor: '#4a90d9',
+          fillOpacity: 0.6,
+          weight: 3,
+        }).addTo(map).bindTooltip('📍 我的位置', { permanent: true, direction: 'top' });
+
+        setTimeout(() => map.removeLayer(userMarker), 8000);
+      },
+      err => {
+        alert('无法获取位置: ' + err.message);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  } else {
+    alert('您的浏览器不支持地理定位');
+  }
+});
+
+// --- 重置视角 ---
+document.getElementById('btn-reset').addEventListener('click', () => {
+  map.flyTo(BEIJING_CENTER, DEFAULT_ZOOM, { duration: 1 });
+});
+
+/* ============================================================
+   6. 测距工具
+   ============================================================ */
+let measuring = false;
+let measurePoints = [];
+let measureMarkers = [];
+let measureLines = [];
+let measureGuideLine = null;
+let measureTooltips = [];
+
+const btnMeasure = document.getElementById('btn-measure');
+
+function toggleMeasure() {
+  measuring = !measuring;
+  if (measuring) {
+    startMeasure();
+  } else {
+    cancelMeasure();
+  }
+}
+
+function startMeasure() {
+  btnMeasure.classList.add('active');
+  map.getContainer().style.cursor = 'crosshair';
+  map.doubleClickZoom.disable();
+  measurePoints = [];
+  clearMeasureGraphics();
+  console.log('📏 测距模式开启 — 点击地图添加测距点，双击结束，右键撤销');
+}
+
+function cancelMeasure() {
+  btnMeasure.classList.remove('active');
+  map.getContainer().style.cursor = '';
+  map.doubleClickZoom.enable();
+  clearMeasureGraphics();
+  measurePoints = [];
+  measuring = false;
+}
+
+function finishMeasure() {
+  btnMeasure.classList.remove('active');
+  map.getContainer().style.cursor = '';
+  map.doubleClickZoom.enable();
+  measuring = false;
+
+  if (measurePoints.length < 2) {
+    clearMeasureGraphics();
+    return;
+  }
+
+  // 保留最后的测量线
+  console.log(`📏 测量完成: 总距离 ${calcTotalDistance(measurePoints).toFixed(2)} m`);
+}
+
+function clearMeasureGraphics() {
+  measureMarkers.forEach(m => map.removeLayer(m));
+  measureLines.forEach(l => map.removeLayer(l));
+  measureTooltips.forEach(t => map.removeLayer(t));
+  if (measureGuideLine) map.removeLayer(measureGuideLine);
+  measureMarkers = [];
+  measureLines = [];
+  measureTooltips = [];
+  measureGuideLine = null;
+}
+
+function calcDistance(p1, p2) {
+  // Haversine 公式
+  const R = 6371000; // 地球半径 (米)
+  const dLat = (p2.lat - p1.lat) * Math.PI / 180;
+  const dLng = (p2.lng - p1.lng) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(p1.lat * Math.PI / 180) * Math.cos(p2.lat * Math.PI / 180)
+    * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function calcTotalDistance(points) {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += calcDistance(points[i - 1], points[i]);
+  }
+  return total;
+}
+
+function formatDistance(m) {
+  if (m >= 1000) return (m / 1000).toFixed(2) + ' km';
+  return m.toFixed(1) + ' m';
+}
+
+function addMeasurePoint(latlng) {
+  measurePoints.push(latlng);
+
+  // 添加标记
+  const markerClass = measurePoints.length === 1 ? 'measure-marker measure-start' : 'measure-marker';
+  const markerIcon = L.divIcon({
+    className: markerClass,
+    iconSize: measurePoints.length === 1 ? [16, 16] : [14, 14],
+    iconAnchor: measurePoints.length === 1 ? [8, 8] : [7, 7],
+  });
+  const marker = L.marker(latlng, { icon: markerIcon, interactive: false }).addTo(map);
+  measureMarkers.push(marker);
+
+  // 绘制线段
+  if (measurePoints.length >= 2) {
+    const lastTwo = [measurePoints[measurePoints.length - 2], measurePoints[measurePoints.length - 1]];
+    const line = L.polyline(lastTwo, {
+      className: 'measure-line',
+      interactive: false,
+    }).addTo(map);
+    measureLines.push(line);
+
+    // 段距离标签
+    const segDist = calcDistance(lastTwo[0], lastTwo[1]);
+    const midLatlng = L.latLng(
+      (lastTwo[0].lat + lastTwo[1].lat) / 2,
+      (lastTwo[0].lng + lastTwo[1].lng) / 2
+    );
+    const label = L.tooltip({
+      permanent: true,
+      direction: 'center',
+      className: 'measure-tooltip',
+    })
+      .setLatLng(midLatlng)
+      .setContent(formatDistance(segDist))
+      .addTo(map);
+    measureTooltips.push(label);
+  }
+
+  // 总距离标签 (在最后一个点上)
+  if (measurePoints.length >= 2) {
+    const total = calcTotalDistance(measurePoints);
+    const totalLabel = L.tooltip({
+      permanent: true,
+      direction: 'top',
+      className: 'measure-tooltip',
+      offset: [0, -12],
+    })
+      .setLatLng(latlng)
+      .setContent('📏 累计 ' + formatDistance(total))
+      .addTo(map);
+    measureTooltips.push(totalLabel);
+  }
+
+  // 第一个点标签
+  if (measurePoints.length === 1) {
+    const startLabel = L.tooltip({
+      permanent: true,
+      direction: 'top',
+      className: 'measure-tooltip',
+      offset: [0, -12],
+    })
+      .setLatLng(latlng)
+      .setContent('起点')
+      .addTo(map);
+    measureTooltips.push(startLabel);
+  }
+}
+
+// 鼠标移动更新引导线
+function onMeasureMouseMove(e) {
+  if (!measuring || measurePoints.length === 0) return;
+
+  if (measureGuideLine) map.removeLayer(measureGuideLine);
+
+  const lastPoint = measurePoints[measurePoints.length - 1];
+  measureGuideLine = L.polyline([lastPoint, e.latlng], {
+    className: 'measure-line-guide',
+    interactive: false,
+  }).addTo(map);
+
+  // 动态距离预览
+  const dist = calcDistance(lastPoint, e.latlng);
+  const midLatlng = L.latLng(
+    (lastPoint.lat + e.latlng.lat) / 2,
+    (lastPoint.lng + e.latlng.lng) / 2
+  );
+
+  // 更新或创建动态标签
+  if (!measureGuideLine._guideLabel) {
+    const label = L.tooltip({
+      permanent: true,
+      direction: 'center',
+      className: 'measure-tooltip',
+      opacity: 0.7,
+    })
+      .setLatLng(midLatlng)
+      .setContent(formatDistance(dist))
+      .addTo(map);
+    measureGuideLine._guideLabel = label;
+    measureTooltips.push(label);
+  } else {
+    measureGuideLine._guideLabel.setLatLng(midLatlng).setContent(formatDistance(dist));
+  }
+}
+
+// 地图点击 → 添加测距点
+function onMeasureClick(e) {
+  if (!measuring) return;
+  // 阻止冒泡，避免与其他控件冲突
+  L.DomEvent.stopPropagation(e);
+  addMeasurePoint(e.latlng);
+}
+
+// 双击结束
+function onMeasureDblClick(e) {
+  if (!measuring) return;
+  L.DomEvent.stopPropagation(e);
+  if (measurePoints.length >= 1) {
+    addMeasurePoint(e.latlng);
+  }
+  finishMeasure();
+}
+
+// 右键撤销
+function onMeasureContextMenu(e) {
+  if (!measuring) return;
+  L.DomEvent.preventDefault(e);
+  if (measurePoints.length > 0) {
+    // 移除最后一个点
+    measurePoints.pop();
+    // 移除最后一个标记
+    if (measureMarkers.length > 0) {
+      map.removeLayer(measureMarkers.pop());
+    }
+    // 移除最后一条线
+    if (measureLines.length > 0) {
+      map.removeLayer(measureLines.pop());
+    }
+    // 清理 tooltips (简化处理：清除所有重建)
+    measureTooltips.forEach(t => map.removeLayer(t));
+    measureTooltips = [];
+    // 重建 tooltips
+    rebuildMeasureTooltips();
+  }
+  if (measurePoints.length === 0) {
+    if (measureGuideLine) {
+      map.removeLayer(measureGuideLine);
+      measureGuideLine = null;
+    }
+  }
+}
+
+function rebuildMeasureTooltips() {
+  if (measurePoints.length === 0) return;
+
+  // 起点标签
+  const startLabel = L.tooltip({
+    permanent: true,
+    direction: 'top',
+    className: 'measure-tooltip',
+    offset: [0, -12],
+  })
+    .setLatLng(measurePoints[0])
+    .setContent('起点')
+    .addTo(map);
+  measureTooltips.push(startLabel);
+
+  for (let i = 1; i < measurePoints.length; i++) {
+    const segDist = calcDistance(measurePoints[i - 1], measurePoints[i]);
+    const midLatlng = L.latLng(
+      (measurePoints[i - 1].lat + measurePoints[i].lat) / 2,
+      (measurePoints[i - 1].lng + measurePoints[i].lng) / 2
+    );
+    const label = L.tooltip({
+      permanent: true,
+      direction: 'center',
+      className: 'measure-tooltip',
+    })
+      .setLatLng(midLatlng)
+      .setContent(formatDistance(segDist))
+      .addTo(map);
+    measureTooltips.push(label);
+
+    // 累计标签
+    const total = calcTotalDistance(measurePoints.slice(0, i + 1));
+    const totalLabel = L.tooltip({
+      permanent: true,
+      direction: 'top',
+      className: 'measure-tooltip',
+      offset: [0, -12],
+    })
+      .setLatLng(measurePoints[i])
+      .setContent('📏 累计 ' + formatDistance(total))
+      .addTo(map);
+    measureTooltips.push(totalLabel);
+  }
+}
+
+// 绑定测距事件
+btnMeasure.addEventListener('click', toggleMeasure);
+map.on('click', onMeasureClick);
+map.on('dblclick', onMeasureDblClick);
+map.on('mousemove', onMeasureMouseMove);
+map.on('contextmenu', onMeasureContextMenu);
+
+// 快捷键
+document.addEventListener('keydown', (e) => {
+  // 按 M 键切换测距
+  if (e.key === 'm' || e.key === 'M') {
+    // 避免在输入框中触发
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    toggleMeasure();
+  }
+  // Esc 取消测距
+  if (e.key === 'Escape' && measuring) {
+    cancelMeasure();
+  }
+});
+
+/* ============================================================
+   8. GIS 专题分析 —— 分级设色图 + 比例符号图
+   ============================================================
+
+   配色方案说明（顺序色带 vs 发散色带）：
+   ─────────────────────────────────────────────
+   本模块涉及两种核心配色策略：
+
+   ① 顺序色带 (Sequential) — 用于分级设色图
+      - 由浅到深的单一色相或多色相渐变
+      - 适用场景：有序递增数据（GDP、人口密度、温度）
+      - 本示例使用 YlOrRd (黄→橙→红)，视觉上"越深=越高"
+      - 选择依据：人均 GDP 是从低到高的连续变量，没有
+        自然的"中点"或"零值"，不适合用发散色带。
+      - 备选方案：单色相 (Blues/Greens) 适合单一指标；
+        YlOrRd 通过多色相过渡增强低-高区分度。
+
+   ② 发散色带 (Diverging) — 适用于有中点的数据
+      - 两端为对比色相，中间为中性色（白/灰/黄）
+      - 适用场景：有零值或均值参考的数据（增长率、温度距平）
+      - 本示例未使用，但如果展示"GDP 增速"或"人口变化率"
+        （有正有负），则应选用 RdBu 或 BrBG 等发散色带。
+
+   ③ 定性色带 (Qualitative) — 用于分类数据
+      - 离散色相，无顺序含义
+      - 适用场景：土地类型、行政区划、语言分区
+      - 本示例 POI 分类即用此策略：5 种颜色对应 5 个类别
+   ───────────────────────────────────────────── */
+
+// ============================================================
+// 8a. 属性数据定义
+// ============================================================
+
+// 各省人均 GDP（万元，2023 近似值），用于分级设色
+const PROVINCE_GDP_DATA = {
+  '北京市':   20.0, '上海市':   19.0, '天津市':   12.3,
+  '江苏省':   15.0, '浙江省':   12.5, '广东省':   11.0,
+  '福建省':   11.3, '山东省':    8.8, '湖北省':    9.2,
+  '湖南省':    7.2, '四川省':    7.3, '河南省':    6.5,
+  '河北省':    5.9, '辽宁省':    6.8, '陕西省':    7.5,
+  '安徽省':    7.0, '江西省':    6.9, '重庆市':    9.4,
+  '内蒙古':    9.6, '广西':      5.5, '山西省':    7.1,
+  '吉林省':    5.6, '黑龙江省':  5.2, '云南省':    6.1,
+  '贵州省':    5.3, '甘肃省':    4.5, '海南省':    7.0,
+  '宁夏':      6.8, '青海省':    5.8, '西藏':      5.5,
+  '新疆':      6.5,
+  // 港澳台（如 GeoJSON 包含）
+  '香港':     32.0, '澳门':     25.0, '台湾省':   18.0,
+};
+
+// 主要城市人口（万人），用于比例符号图
+const CITY_POP_DATA = [
+  { name: '北京',   lat: 39.9042, lng: 116.4074, pop: 2188.6 },
+  { name: '上海',   lat: 31.2400, lng: 121.4900, pop: 2487.1 },
+  { name: '广州',   lat: 23.1190, lng: 113.3250, pop: 1881.1 },
+  { name: '深圳',   lat: 22.5431, lng: 114.0579, pop: 1766.2 },
+  { name: '成都',   lat: 30.6688, lng: 104.0557, pop: 2126.8 },
+  { name: '重庆',   lat: 29.5603, lng: 106.5730, pop: 3213.4 },  // 全市
+  { name: '武汉',   lat: 30.5928, lng: 114.3055, pop: 1373.9 },
+  { name: '杭州',   lat: 30.2440, lng: 120.1460, pop: 1237.6 },
+  { name: '南京',   lat: 32.0603, lng: 118.7969, pop:  949.1 },
+  { name: '天津',   lat: 39.1173, lng: 117.1834, pop: 1373.0 },
+  { name: '西安',   lat: 34.2610, lng: 108.9423, pop: 1316.3 },
+  { name: '长沙',   lat: 28.2282, lng: 112.9388, pop: 1042.1 },
+  { name: '郑州',   lat: 34.7466, lng: 113.6254, pop: 1282.6 },
+  { name: '哈尔滨', lat: 45.8038, lng: 126.5350, pop:  942.0 },
+  { name: '昆明',   lat: 25.0389, lng: 102.7183, pop:  860.0 },
+  { name: '乌鲁木齐', lat: 43.8256, lng: 87.6168, pop: 408.0 },
+  { name: '拉萨',   lat: 29.6500, lng: 91.1000, pop:   90.0 },
+  { name: '呼和浩特', lat: 40.8424, lng: 111.7490, pop: 355.0 },
+];
+
+// ============================================================
+// 8b. 分级设色函数
+// ============================================================
+
+/**
+ * 顺序色带 YlOrRd (5 级) — 从 ColorBrewer 摘取
+ * 浅黄 → 橙 → 深红，适合低→高的连续数据
+ */
+const CHOROPLETH_COLORS = [
+  '#ffffb2',  // 最低
+  '#fecc5c',
+  '#fd8d3c',
+  '#e31a1c',
+  '#800026',  // 最高
+];
+
+/**
+ * 按值获取颜色（Jenks 自然断点法的手动近似分级）
+ * @param {number} value - 人均 GDP
+ * @returns {string} 颜色 hex
+ */
+function getChoroplethColor(value) {
+  if (value == null || isNaN(value)) return '#cccccc';  // 无数据灰色
+  if (value < 6)  return CHOROPLETH_COLORS[0];  // < 6 万
+  if (value < 8)  return CHOROPLETH_COLORS[1];  // 6-8 万
+  if (value < 11) return CHOROPLETH_COLORS[2];  // 8-11 万
+  if (value < 16) return CHOROPLETH_COLORS[3];  // 11-16 万
+  return CHOROPLETH_COLORS[4];                    // ≥ 16 万
+}
+
+/**
+ * 获取分级区间标签
+ */
+function getChoroplethBreaks() {
+  return [
+    { color: CHOROPLETH_COLORS[0], label: '< 6 万元' },
+    { color: CHOROPLETH_COLORS[1], label: '6 – 8 万元' },
+    { color: CHOROPLETH_COLORS[2], label: '8 – 11 万元' },
+    { color: CHOROPLETH_COLORS[3], label: '11 – 16 万元' },
+    { color: CHOROPLETH_COLORS[4], label: '≥ 16 万元' },
+    { color: '#cccccc',            label: '无数据' },
+  ];
+}
+
+// ============================================================
+// 8c. 比例符号大小映射
+// ============================================================
+
+/**
+ * 人口 → 圆半径（平方根映射，保证面积正比于数值）
+ * @param {number} pop - 人口（万人）
+ * @returns {number} 半径（像素）
+ */
+function getSymbolRadius(pop) {
+  const minR = 4, maxR = 28;
+  const minPop = 50, maxPop = 3300;
+  // 平方根映射：面积 ∝ 人口
+  const normalized = (Math.sqrt(pop) - Math.sqrt(minPop))
+    / (Math.sqrt(maxPop) - Math.sqrt(minPop));
+  return minR + normalized * (maxR - minR);
+}
+
+// 图例用参考圆
+function getSizeLegendCircles() {
+  const refs = [100, 500, 1000, 2000, 3200];
+  return refs.map(pop => ({
+    radius: getSymbolRadius(pop),
+    label: pop >= 1000 ? (pop / 1000).toFixed(0) + ' 千万' : pop + ' 万',
+  }));
+}
+
+// ============================================================
+// 8d. GeoJSON 加载 & 分级设色图渲染
+// ============================================================
+
+// GeoJSON 数据源（DataV API — 中国省份边界）
+const GEOJSON_URLS = [
+  // DataV 省份级 GeoJSON（各省级行政区为独立 Feature）
+  'https://geo.datav.aliyun.com/areas_v3/bound/100000.json',
+  // 备用：GitHub 上的 china.json
+  'https://raw.githubusercontent.com/d3/d3.github.com/master/china.geojson',
+];
+
+let choroplethLayer = null;    // 分级设色图层
+let propSymbolLayer = null;    // 比例符号图层
+let gisAnalysisActive = false; // GIS 分析开关
+
+/**
+ * 从多个 URL 尝试加载 GeoJSON
+ */
+async function fetchGeoJSON(urls) {
+  for (const url of urls) {
+    try {
+      console.log(`🔄 尝试加载 GeoJSON: ${url}`);
+      const resp = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      console.log(`✅ GeoJSON 加载成功 (${url}), 共 ${data.features?.length || 0} 个要素`);
+      return data;
+    } catch (e) {
+      console.warn(`⚠️ 加载失败: ${url} — ${e.message}`);
+    }
+  }
+  return null;
+}
+
+/**
+ * 如果有 GeoJSON 数据但缺少 GDP 字段，增加名称模糊匹配
+ */
+function matchProvinceGDP(name) {
+  // 精确匹配
+  if (PROVINCE_GDP_DATA[name] !== undefined) return PROVINCE_GDP_DATA[name];
+  // 模糊匹配（去掉"省""市""自治区"等后缀）
+  const short = name.replace(/[省市自治区]+$/, '').replace(/特别行政区$/, '');
+  for (const [key, val] of Object.entries(PROVINCE_GDP_DATA)) {
+    if (key.includes(short) || short.includes(key.replace(/[省市自治区]+$/, ''))) {
+      return val;
+    }
+  }
+  return null;
+}
+
+/**
+ * 构建分级设色图层
+ */
+function createChoroplethLayer(geojson) {
+  return L.geoJSON(geojson, {
+    // ─── style: 按属性值设置填充色 ───
+    style: (feature) => {
+      const name = feature.properties?.name || '';
+      const gdp = matchProvinceGDP(name);
+      const fillColor = getChoroplethColor(gdp);
+
+      return {
+        fillColor: fillColor,
+        weight: 1.2,
+        opacity: 1,
+        color: '#fff',           // 边界线白色
+        fillOpacity: 0.78,
+        className: 'choropleth-feature',
+      };
+    },
+
+    // ─── onEachFeature: 绑定交互 ───
+    onEachFeature: (feature, layer) => {
+      const name = feature.properties?.name || '未知区域';
+      const gdp = matchProvinceGDP(name);
+      const gdpText = gdp != null ? gdp.toFixed(1) + ' 万元' : '暂无数据';
+
+      // Tooltip
+      layer.bindTooltip(
+        `<b>${name}</b><br/>人均 GDP: ${gdpText}`,
+        { sticky: true, direction: 'auto', opacity: 0.92 }
+      );
+
+      // Popup
+      layer.bindPopup(`
+        <div style="min-width:160px;">
+          <h3 style="margin:0 0 6px;font-size:14px;color:#333;">${name}</h3>
+          <table style="font-size:12px;color:#555;width:100%;">
+            <tr><td>人均 GDP</td><td style="font-weight:600;text-align:right;">${gdpText}</td></tr>
+          </table>
+        </div>
+      `);
+
+      // 悬停高亮 + 底部信息条
+      const infoEl = document.getElementById('feature-info');
+
+      layer.on('mouseover', (e) => {
+        const target = e.target;
+        target.setStyle({
+          weight: 2.8,
+          color: '#222',
+          fillOpacity: 0.92,
+        });
+        target.bringToFront();
+
+        // 显示悬浮信息条
+        infoEl.innerHTML = `📍 <b>${name}</b> &nbsp;|&nbsp; 人均 GDP: ${gdpText}`;
+        infoEl.classList.add('show');
+      });
+
+      layer.on('mouseout', (e) => {
+        choroplethLayer.resetStyle(e.target);
+        infoEl.classList.remove('show');
+      });
+
+      // 点击缩放至该省份
+      layer.on('click', () => {
+        map.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 10 });
+      });
+    },
+  });
+}
+
+/**
+ * 构建比例符号图层
+ * 用 pointToLayer 将点要素渲染为圆，filter 过滤无效数据
+ */
+function createPropSymbolLayer(cities) {
+  // 将城市数组转为 GeoJSON FeatureCollection
+  const features = cities.map(city => ({
+    type: 'Feature',
+    properties: {
+      name: city.name,
+      pop: city.pop,
+    },
+    geometry: {
+      type: 'Point',
+      coordinates: [city.lng, city.lat],
+    },
+  }));
+
+  const geojson = {
+    type: 'FeatureCollection',
+    features: features,
+  };
+
+  return L.geoJSON(geojson, {
+    // ─── filter: 只渲染人口大于阈值的城市 ───
+    filter: (feature) => {
+      return feature.properties.pop >= 0;  // 显示全部，可按需改阈值
+    },
+
+    // ─── pointToLayer: 点要素 → 圆形标记 ───
+    pointToLayer: (feature, latlng) => {
+      const pop = feature.properties.pop;
+      const radius = getSymbolRadius(pop);
+
+      return L.circleMarker(latlng, {
+        radius: radius,
+        fillColor: '#3498db',
+        color: '#2c3e50',
+        weight: 1.8,
+        fillOpacity: 0.55,
+        className: 'prop-symbol',
+      });
+    },
+
+    // ─── onEachFeature: 交互绑定 ───
+    onEachFeature: (feature, layer) => {
+      const name = feature.properties.name;
+      const pop = feature.properties.pop;
+
+      layer.bindTooltip(
+        `<b>${name}</b><br/>人口: ${pop.toFixed(0)} 万人`,
+        { sticky: true, direction: 'top', opacity: 0.92 }
+      );
+
+      layer.bindPopup(`
+        <div style="min-width:140px;">
+          <h3 style="margin:0 0 4px;font-size:14px;">${name}</h3>
+          <p style="margin:0;font-size:12px;color:#555;">
+            常住人口: <b>${pop.toFixed(0)}</b> 万人
+          </p>
+        </div>
+      `);
+
+      layer.on('mouseover', (e) => {
+        e.target.setStyle({ fillOpacity: 0.85, weight: 3.5 });
+        e.target.bringToFront();
+      });
+      layer.on('mouseout', (e) => {
+        propSymbolLayer.resetStyle(e.target);
+      });
+    },
+  });
+}
+
+// ============================================================
+// 8e. 图例控件
+// ============================================================
+
+function renderLegend() {
+  const panel = document.getElementById('legend-panel');
+  const colorsDiv = document.getElementById('legend-colors');
+  const sizesDiv = document.getElementById('legend-sizes');
+  const titleEl = document.getElementById('legend-title');
+
+  // --- 分级设色图例 ---
+  titleEl.textContent = '📊 人均 GDP 分级设色';
+  colorsDiv.innerHTML = '';
+  const breaks = getChoroplethBreaks();
+  breaks.forEach(br => {
+    const row = document.createElement('div');
+    row.className = 'legend-row';
+    row.innerHTML = `
+      <span class="legend-color" style="background:${br.color};"></span>
+      <span class="legend-label">${br.label}</span>
+    `;
+    colorsDiv.appendChild(row);
+  });
+
+  // --- 比例符号图例 ---
+  sizesDiv.innerHTML = '';
+  const circles = getSizeLegendCircles();
+  circles.forEach(c => {
+    const row = document.createElement('div');
+    row.className = 'legend-size';
+    row.innerHTML = `
+      <span class="legend-circle" style="width:${c.radius*2}px;height:${c.radius*2}px;min-width:${c.radius*2}px;"></span>
+      <span class="legend-label">${c.label}</span>
+    `;
+    sizesDiv.appendChild(row);
+  });
+
+  panel.classList.add('visible');
+}
+
+function hideLegend() {
+  document.getElementById('legend-panel').classList.remove('visible');
+}
+
+// ============================================================
+// 8f. GIS 分析开关
+// ============================================================
+
+const btnGis = document.getElementById('btn-gis-analysis');
+
+// 异步初始化 GIS 图层
+let gisLayersReady = false;
+
+async function initGISLayers() {
+  if (gisLayersReady) return;
+
+  btnGis.style.opacity = '0.6';
+  btnGis.style.pointerEvents = 'none';
+  console.log('🔄 正在加载 GIS 数据...');
+
+  const geojson = await fetchGeoJSON(GEOJSON_URLS);
+
+  if (geojson && geojson.features && geojson.features.length > 0) {
+    choroplethLayer = createChoroplethLayer(geojson);
+    console.log('✅ 分级设色图层已构建');
+  } else {
+    console.warn('⚠️ 无法加载省份 GeoJSON，分级设色图将不可用');
+    choroplethLayer = null;
+  }
+
+  // 比例符号图（使用本地城市数据，始终可用）
+  propSymbolLayer = createPropSymbolLayer(CITY_POP_DATA);
+  console.log('✅ 比例符号图层已构建 (' + CITY_POP_DATA.length + ' 个城市)');
+
+  gisLayersReady = true;
+  btnGis.style.opacity = '';
+  btnGis.style.pointerEvents = '';
+
+  console.log('💡 点击图层组按钮 <i class="fa-solid fa-layer-group"></i> 可切换 GIS 专题分析视图');
+}
+
+// 点击切换 GIS 分析视图
+btnGis.addEventListener('click', async () => {
+  if (!gisLayersReady) {
+    await initGISLayers();
+  }
+
+  gisAnalysisActive = !gisAnalysisActive;
+
+  if (gisAnalysisActive) {
+    btnGis.classList.add('active');
+    // 添加图层
+    if (choroplethLayer) {
+      choroplethLayer.addTo(map);
+      layerControl.addOverlay(choroplethLayer, '🗺️ 分级设色图 (人均GDP)');
+    }
+    if (propSymbolLayer) {
+      propSymbolLayer.addTo(map);
+      layerControl.addOverlay(propSymbolLayer, '🔵 比例符号图 (城市人口)');
+    }
+    renderLegend();
+    console.log('📊 GIS 专题分析已开启');
+  } else {
+    btnGis.classList.remove('active');
+    // 移除图层
+    if (choroplethLayer) map.removeLayer(choroplethLayer);
+    if (propSymbolLayer) map.removeLayer(propSymbolLayer);
+    hideLegend();
+    console.log('📊 GIS 专题分析已关闭');
+  }
+});
+
+// 启动时预加载 GIS 数据（后台静默加载，不立即显示）
+setTimeout(() => {
+  initGISLayers().then(() => {
+    console.log(`
+────────────────────────────
+ 📊 GIS 专题分析就绪
+    ├─ 分级设色图 — 人均 GDP (YlOrRd 顺序色带)
+    ├─ 比例符号图 — 城市人口（平方根映射）
+    ├─ 图例面板   — 右下角
+    ├─ 交互高亮   — 悬停 + 信息条
+    └─ 点击图层组按钮切换视图
+────────────────────────────
+    `);
+  });
+}, 1500);
+
+/* ============================================================
+   9. 启动完成
+   ============================================================ */
+console.log(`
+🚀 交互地图已就绪
+────────────────────────────
+ 🗺️  底图切换    — 右上角图层控件
+ 📍 POI标注     — 右上角图层控件勾选
+ 🔖 书签定位    — 左侧面板点击
+ 📏 距离测量    — 右侧尺子按钮 / 按 M 键
+    ├─ 单击添加测距点
+    ├─ 双击结束测量
+    └─ 右键撤销上一个点
+ 📐 比例尺      — 左下角
+ 🖱️  坐标显示   — 底部信息栏
+ ⌨️  快捷键     — M=测距  Esc=取消
+────────────────────────────
+`);
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>个人 GIS 作品集 — 足迹 · 专题图 · 3D 可视化</title>
+
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+<style>
+/* ============================================================
+   DESIGN SYSTEM — 统一设计语言
+   ============================================================ */
+:root {
+  --bg:           #f5f3f0;
+  --sidebar-bg:   #1a1d28;
+  --sidebar-text: #b0b8c8;
+  --sidebar-hover:#252a38;
+  --accent:       #e8833a;
+  --accent2:      #3b82f6;
+  --card-bg:      #ffffff;
+  --card-shadow:  0 2px 12px rgba(0,0,0,.08);
+  --text:         #2c2c2c;
+  --text-muted:   #888;
+  --border:       #e8e5e0;
+  --radius:       12px;
+  --font:         'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+  --mono:         'SF Mono','Cascadia Code','Consolas',monospace;
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;font-family:var(--font);background:var(--bg);color:var(--text);overflow:hidden}
+
+/* ============================================================
+   LAYOUT — 侧边导航 + 地图区域 + 右侧信息面板
+   ============================================================ */
+#app{display:flex;width:100%;height:100%}
+
+/* ── 侧边栏 ── */
+#sidebar{
+  width:260px;min-width:260px;height:100%;
+  background:var(--sidebar-bg);color:var(--sidebar-text);
+  display:flex;flex-direction:column;
+  z-index:20;box-shadow:2px 0 20px rgba(0,0,0,.25);
+  transition:transform .35s,margin-left .35s;
+}
+#sidebar.collapsed{width:0;min-width:0;overflow:hidden}
+
+#sidebar .logo{
+  padding:22px 20px 18px;border-bottom:1px solid rgba(255,255,255,.06);
+  display:flex;align-items:center;gap:10px;
+}
+#sidebar .logo .icon{
+  width:40px;height:40px;border-radius:10px;
+  background:linear-gradient(135deg,var(--accent),#d4611e);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;color:#fff;
+}
+#sidebar .logo .title{font-size:16px;font-weight:700;color:#fff}
+#sidebar .logo .sub{font-size:10px;color:var(--sidebar-text);margin-top:2px}
+
+/* 导航项 */
+#sidebar nav{flex:1;padding:12px 0;overflow-y:auto}
+.nav-section{font-size:10px;color:#555;text-transform:uppercase;letter-spacing:1.5px;padding:12px 20px 6px}
+.nav-item{
+  display:flex;align-items:center;gap:10px;padding:10px 20px;
+  cursor:pointer;transition:all .2s;font-size:13px;color:var(--sidebar-text);
+  border-left:3px solid transparent;margin:1px 0;
+}
+.nav-item:hover{background:var(--sidebar-hover);color:#e0e4ec}
+.nav-item.active{background:rgba(232,131,58,.12);color:var(--accent);border-left-color:var(--accent);font-weight:600}
+.nav-item i{width:18px;text-align:center;font-size:14px}
+
+/* 侧边栏底部 */
+#sidebar .sidebar-footer{
+  padding:14px 20px;border-top:1px solid rgba(255,255,255,.06);
+  font-size:10px;color:#555;text-align:center;
+}
+
+/* ── 主区域 ── */
+#main{flex:1;display:flex;flex-direction:column;position:relative;min-width:0}
+
+/* 顶栏 */
+#topbar{
+  height:48px;min-height:48px;background:#fff;
+  display:flex;align-items:center;padding:0 16px;gap:12px;
+  border-bottom:1px solid var(--border);
+  box-shadow:0 1px 6px rgba(0,0,0,.04);z-index:10;
+}
+#topbar .btn-icon{
+  width:34px;height:34px;border-radius:8px;border:1px solid var(--border);
+  background:#fff;cursor:pointer;font-size:15px;color:var(--text);
+  display:flex;align-items:center;justify-content:center;
+  transition:all .15s;
+}
+#topbar .btn-icon:hover{background:#f0f4ff;border-color:var(--accent2)}
+#topbar .section-title{font-size:15px;font-weight:700;flex:1}
+#topbar .badge{
+  padding:4px 12px;border-radius:20px;font-size:11px;font-weight:600;
+  background:#f0f4ff;color:var(--accent2);
+}
+
+/* 地图容器 */
+#map-wrap{flex:1;position:relative;overflow:hidden}
+#map{width:100%;height:100%;min-height:300px}
+
+/* ── 右侧信息面板 ── */
+#info-panel{
+  position:absolute;right:16px;top:64px;width:300px;max-height:calc(100% - 96px);
+  background:var(--card-bg);border-radius:var(--radius);
+  box-shadow:var(--card-shadow);z-index:15;
+  display:flex;flex-direction:column;overflow:hidden;
+  transition:transform .3s,opacity .3s;
+}
+#info-panel.hidden{transform:translateX(340px);opacity:0;pointer-events:none}
+#info-panel .panel-header{
+  padding:14px 16px;font-size:14px;font-weight:700;
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;
+}
+#info-panel .panel-body{flex:1;overflow-y:auto;padding:12px 16px;font-size:12px;line-height:1.7;color:#555}
+#info-panel .panel-body .stat-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f0edea}
+#info-panel .panel-body .stat-val{font-weight:700;color:var(--text)}
+#info-panel .panel-body h4{font-size:13px;margin:12px 0 6px;color:var(--text)}
+#info-panel .panel-body .tag{
+  display:inline-block;padding:3px 10px;border-radius:10px;
+  font-size:10px;font-weight:600;margin:2px 4px 2px 0;
+}
+.tag.scenic{background:#fde8e8;color:#c0392b}
+.tag.food{background:#fef3e4;color:#e67e22}
+.tag.transit{background:#e0f7e8;color:#27ae60}
+.tag.shop{background:#f0e8f8;color:#8e44ad}
+
+/* ── 叠加卡片：统计看板 ── */
+#stats-dash{
+  position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:12;
+  display:flex;gap:10px;pointer-events:none;
+  opacity:0;transition:opacity .3s;
+}
+#stats-dash.show{opacity:1}
+.stat-card{
+  background:rgba(255,255,255,.94);backdrop-filter:blur(8px);
+  border-radius:var(--radius);padding:14px 20px;
+  box-shadow:var(--card-shadow);text-align:center;min-width:100px;
+}
+.stat-card .val{font-size:24px;font-weight:800;color:var(--accent)}
+.stat-card .lbl{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px}
+
+/* ── 底图切换浮层 ── */
+#basemap-switcher{
+  position:absolute;left:16px;bottom:32px;z-index:12;
+  display:flex;gap:4px;
+}
+.basemap-btn{
+  width:56px;height:40px;border-radius:8px;border:2px solid transparent;
+  cursor:pointer;font-size:10px;font-weight:600;
+  background:rgba(255,255,255,.9);color:var(--text);
+  box-shadow:var(--card-shadow);transition:all .15s;
+  display:flex;align-items:center;justify-content:center;text-align:center;
+  line-height:1.2;
+}
+.basemap-btn:hover{border-color:var(--accent)}
+.basemap-btn.active{border-color:var(--accent);background:#fff;color:var(--accent)}
+
+/* ── 图例 ── */
+#legend-box{
+  position:absolute;left:16px;bottom:88px;z-index:12;
+  background:rgba(255,255,255,.94);border-radius:8px;
+  padding:10px 14px;box-shadow:var(--card-shadow);
+  font-size:10px;display:none;
+}
+#legend-box.show{display:block}
+#legend-box .leg-title{font-weight:700;font-size:11px;margin-bottom:6px}
+#legend-box .leg-row{display:flex;align-items:center;gap:6px;margin:3px 0}
+#legend-box .leg-swatch{width:14px;height:10px;border-radius:2px;flex-shrink:0}
+
+/* ── 覆盖 ── */
+.maplibregl-popup-content{border-radius:10px!important;box-shadow:0 4px 16px rgba(0,0,0,.2)!important;padding:10px 14px!important;font-size:12px!important;line-height:1.6!important}
+
+@media(max-width:800px){
+  #sidebar{width:220px;min-width:220px}
+  #info-panel{width:240px;right:8px}
+  #stats-dash{top:8px;gap:6px}
+  .stat-card{padding:10px 14px;min-width:70px}
+  .stat-card .val{font-size:18px}
+}
+
+/* 滚动条 */
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-thumb{background:#ccc;border-radius:2px}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- =========================================================
+       SIDEBAR
+       ========================================================= -->
+  <aside id="sidebar">
+    <div class="logo">
+      <div class="icon"><i class="fa-solid fa-map-location-dot"></i></div>
+      <div>
+        <div class="title">GIS 作品集</div>
+        <div class="sub">Personal Geospatial Portfolio</div>
+      </div>
+    </div>
+    <nav>
+      <div class="nav-section">作品集内容</div>
+      <div class="nav-item active" data-section="overview">
+        <i class="fa-solid fa-compass"></i> 总览
+      </div>
+      <div class="nav-item" data-section="footprints">
+        <i class="fa-solid fa-route"></i> 个人足迹
+      </div>
+      <div class="nav-item" data-section="pois">
+        <i class="fa-solid fa-location-dot"></i> 兴趣点收集
+      </div>
+      <div class="nav-section">专题分析</div>
+      <div class="nav-item" data-section="choropleth">
+        <i class="fa-solid fa-chart-pie"></i> 分级设色图
+      </div>
+      <div class="nav-item" data-section="bivariate">
+        <i class="fa-solid fa-table-cells"></i> 双变量地图
+      </div>
+      <div class="nav-item" data-section="symbols">
+        <i class="fa-solid fa-circle-dot"></i> 比例符号图
+      </div>
+      <div class="nav-item" data-section="3d">
+        <i class="fa-solid fa-building"></i> 3D 城市建筑
+      </div>
+      <div class="nav-section">其他</div>
+      <div class="nav-item" data-section="about">
+        <i class="fa-solid fa-circle-info"></i> 关于作品集
+      </div>
+    </nav>
+    <div class="sidebar-footer">© 2026 GIS Portfolio · MapLibre GL JS</div>
+  </aside>
+
+  <!-- =========================================================
+       MAIN
+       ========================================================= -->
+  <div id="main">
+    <!-- 顶栏 -->
+    <div id="topbar">
+      <button class="btn-icon" id="btn-toggle-sidebar" title="折叠侧边栏">
+        <i class="fa-solid fa-bars"></i>
+      </button>
+      <span class="section-title" id="section-title">🗺️ 总览</span>
+      <span class="badge" id="layer-count">0 个图层</span>
+      <button class="btn-icon" id="btn-toggle-info" title="信息面板">
+        <i class="fa-solid fa-panel"></i>
+      </button>
+    </div>
+
+    <!-- 地图区域 -->
+    <div id="map-wrap">
+      <div id="map"></div>
+
+      <!-- 统计看板 -->
+      <div id="stats-dash" class="show">
+        <div class="stat-card"><div class="val" id="stat-cities">35</div><div class="lbl">访问城市</div></div>
+        <div class="stat-card"><div class="val" id="stat-pois">48</div><div class="lbl">兴趣点</div></div>
+        <div class="stat-card"><div class="val" id="stat-provinces">34</div><div class="lbl">省级区域</div></div>
+      </div>
+
+      <!-- 信息面板 -->
+      <div id="info-panel">
+        <div class="panel-header">
+          <i class="fa-solid fa-circle-info"></i> <span id="info-title">要素详情</span>
+        </div>
+        <div class="panel-body" id="info-body">
+          <p style="color:#999">点击地图上的要素查看详情</p>
+        </div>
+      </div>
+
+      <!-- 底图切换器 -->
+      <div id="basemap-switcher">
+        <button class="basemap-btn active" data-basemap="versatiles">彩色</button>
+        <button class="basemap-btn" data-basemap="light">浅色</button>
+        <button class="basemap-btn" data-basemap="dark">深色</button>
+        <button class="basemap-btn" data-basemap="grey">灰度</button>
+      </div>
+
+      <!-- 图例 -->
+      <div id="legend-box"></div>
+    </div>
+  </div>
+</div>
+
+<!-- =========================================================
+     SCRIPTS
+     ========================================================= -->
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+<script>
+/* ============================================================
+   0. 常量 & 配置
+   ============================================================ */
+const BEIJING = [116.4074, 39.9042];
+const VT_TILES = 'https://tiles.versatiles.org/tiles/osm/{z}/{x}/{y}.mvt';
+const VT_GLYPHS = 'https://tiles.versatiles.org/fonts/{fontstack}/{range}.pbf';
+const SRC_VT = 'vt-osm';
+const SRC_CITIES = 'cities-src';
+
+// ═══════════════════════════════════════════════════════════
+// 底图样式定义（配色方案不同，图层名称已验证）
+// ═══════════════════════════════════════════════════════════
+function buildVTSource() {
+  return { type:'vector', tiles:[VT_TILES], minzoom:0, maxzoom:14 };
+}
+
+const BASEMAP_STYLES = {
+  versatiles: {
+    label:'彩色', style:{
+      version:8,name:'VersaTiles',glyphs:VT_GLYPHS,
+      sources:{[SRC_VT]:buildVTSource()},
+      layers:[
+        {id:'bg',type:'background',paint:{'background-color':'#f8f4f0'}},
+        {id:'ocean',type:'fill',source:SRC_VT,'source-layer':'ocean',paint:{'fill-color':'#a0c8f0','fill-opacity':0.65}},
+        {id:'land',type:'fill',source:SRC_VT,'source-layer':'land',paint:{'fill-color':'#f2efe9','fill-opacity':0.55}},
+        {id:'bldg-base',type:'fill',source:SRC_VT,'source-layer':'buildings',paint:{'fill-color':'#e0d8cf','fill-opacity':0.45}},
+        {id:'street',type:'fill',source:SRC_VT,'source-layer':'street_polygons',paint:{'fill-color':'#fff','fill-opacity':0.6}},
+        {id:'bridge',type:'line',source:SRC_VT,'source-layer':'bridges',paint:{'line-color':'#ddd','line-width':2}},
+        {id:'place',type:'symbol',source:SRC_VT,'source-layer':'place_labels',
+         filter:['>=',['get','rank'],1],
+         layout:{'text-field':['get','name'],'text-size':12,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#555','text-halo-color':'#fff','text-halo-width':1.5}},
+        {id:'poi',type:'symbol',source:SRC_VT,'source-layer':'pois',
+         layout:{'text-field':['get','name'],'text-size':9,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#777','text-halo-color':'#fff','text-halo-width':1}},
+      ],
+    },
+  },
+  light: {
+    label:'浅色', style:{
+      version:8,name:'浅色',glyphs:VT_GLYPHS,
+      sources:{[SRC_VT]:buildVTSource()},
+      layers:[
+        {id:'bg',type:'background',paint:{'background-color':'#fafaf9'}},
+        {id:'ocean',type:'fill',source:SRC_VT,'source-layer':'ocean',paint:{'fill-color':'#d4e4f7','fill-opacity':0.6}},
+        {id:'land',type:'fill',source:SRC_VT,'source-layer':'land',paint:{'fill-color':'#f5f3f0','fill-opacity':0.5}},
+        {id:'bldg',type:'fill',source:SRC_VT,'source-layer':'buildings',paint:{'fill-color':'#e8e4df','fill-opacity':0.4}},
+        {id:'street',type:'fill',source:SRC_VT,'source-layer':'street_polygons',paint:{'fill-color':'#fff','fill-opacity':0.7}},
+        {id:'bridge',type:'line',source:SRC_VT,'source-layer':'bridges',paint:{'line-color':'#e0e0e0','line-width':1.5}},
+        {id:'place',type:'symbol',source:SRC_VT,'source-layer':'place_labels',
+         filter:['>=',['get','rank'],1],
+         layout:{'text-field':['get','name'],'text-size':11,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#666','text-halo-color':'#fff','text-halo-width':1.5}},
+        {id:'poi',type:'symbol',source:SRC_VT,'source-layer':'pois',
+         layout:{'text-field':['get','name'],'text-size':8,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#888','text-halo-color':'#fff','text-halo-width':1}},
+      ],
+    },
+  },
+  dark: {
+    label:'深色', style:{
+      version:8,name:'深色',glyphs:VT_GLYPHS,
+      sources:{[SRC_VT]:buildVTSource()},
+      layers:[
+        {id:'bg',type:'background',paint:{'background-color':'#1a1a2e'}},
+        {id:'ocean',type:'fill',source:SRC_VT,'source-layer':'ocean',paint:{'fill-color':'#1c3a5c','fill-opacity':0.8}},
+        {id:'land',type:'fill',source:SRC_VT,'source-layer':'land',paint:{'fill-color':'#252835','fill-opacity':0.5}},
+        {id:'bldg',type:'fill',source:SRC_VT,'source-layer':'buildings',paint:{'fill-color':'#333840','fill-opacity':0.45}},
+        {id:'street',type:'fill',source:SRC_VT,'source-layer':'street_polygons',paint:{'fill-color':'#2a2d38','fill-opacity':0.6}},
+        {id:'bridge',type:'line',source:SRC_VT,'source-layer':'bridges',paint:{'line-color':'#2a3040','line-width':1.5}},
+        {id:'place',type:'symbol',source:SRC_VT,'source-layer':'place_labels',
+         filter:['>=',['get','rank'],1],
+         layout:{'text-field':['get','name'],'text-size':11,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#bbb','text-halo-color':'#1a1a2e','text-halo-width':1.5}},
+        {id:'poi',type:'symbol',source:SRC_VT,'source-layer':'pois',
+         layout:{'text-field':['get','name'],'text-size':8,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#999','text-halo-color':'#1a1a2e','text-halo-width':1}},
+      ],
+    },
+  },
+  grey: {
+    label:'灰度', style:{
+      version:8,name:'灰度',glyphs:VT_GLYPHS,
+      sources:{[SRC_VT]:buildVTSource()},
+      layers:[
+        {id:'bg',type:'background',paint:{'background-color':'#f0f0f0'}},
+        {id:'ocean',type:'fill',source:SRC_VT,'source-layer':'ocean',paint:{'fill-color':'#ccc','fill-opacity':0.55}},
+        {id:'land',type:'fill',source:SRC_VT,'source-layer':'land',paint:{'fill-color':'#e8e8e8','fill-opacity':0.4}},
+        {id:'bldg',type:'fill',source:SRC_VT,'source-layer':'buildings',paint:{'fill-color':'#ddd','fill-opacity':0.35}},
+        {id:'street',type:'fill',source:SRC_VT,'source-layer':'street_polygons',paint:{'fill-color':'#fff','fill-opacity':0.65}},
+        {id:'bridge',type:'line',source:SRC_VT,'source-layer':'bridges',paint:{'line-color':'#ddd','line-width':1.2}},
+        {id:'place',type:'symbol',source:SRC_VT,'source-layer':'place_labels',
+         filter:['>=',['get','rank'],1],
+         layout:{'text-field':['get','name'],'text-size':11,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#888','text-halo-color':'#f0f0f0','text-halo-width':1.5}},
+        {id:'poi',type:'symbol',source:SRC_VT,'source-layer':'pois',
+         layout:{'text-field':['get','name'],'text-size':8,'text-font':['Noto Sans Regular']},
+         paint:{'text-color':'#999','text-halo-color':'#f0f0f0','text-halo-width':1}},
+      ],
+    },
+  },
+};
+
+/* ============================================================
+   1. 个人数据 — 足迹、POI、专题
+   ============================================================ */
+
+// ── 个人足迹：旅行路线 + 访问城市 ──
+const FOOTPRINT_CITIES = [
+  {name:'北京',lng:116.41,lat:39.90,date:'2023-03',days:5,note:'故宫、长城、胡同'},
+  {name:'上海',lng:121.49,lat:31.24,date:'2023-05',days:3,note:'外滩、田子坊、迪士尼'},
+  {name:'杭州',lng:120.15,lat:30.24,date:'2023-06',days:4,note:'西湖、灵隐寺、龙井村'},
+  {name:'成都',lng:104.06,lat:30.67,date:'2023-08',days:6,note:'宽窄巷子、大熊猫基地、火锅'},
+  {name:'重庆',lng:106.57,lat:29.56,date:'2023-08',days:3,note:'洪崖洞、磁器口、轻轨穿楼'},
+  {name:'西安',lng:108.94,lat:34.26,date:'2023-10',days:4,note:'兵马俑、钟楼、回民街'},
+  {name:'广州',lng:113.33,lat:23.12,date:'2024-01',days:3,note:'珠江新城、早茶、沙面'},
+  {name:'深圳',lng:114.06,lat:22.54,date:'2024-01',days:2,note:'南山、华强北、深圳湾'},
+  {name:'昆明',lng:102.72,lat:25.04,date:'2024-03',days:5,note:'石林、滇池、大理'},
+  {name:'南京',lng:118.80,lat:32.06,date:'2024-05',days:3,note:'夫子庙、中山陵'},
+  {name:'武汉',lng:114.31,lat:30.59,date:'2024-06',days:2,note:'黄鹤楼、东湖'},
+  {name:'长沙',lng:112.94,lat:28.23,date:'2024-07',days:3,note:'岳麓山、茶颜悦色'},
+  {name:'厦门',lng:118.09,lat:24.48,date:'2024-09',days:4,note:'鼓浪屿、环岛路'},
+  {name:'青岛',lng:120.38,lat:36.07,date:'2025-05',days:3,note:'栈桥、崂山、啤酒'},
+  {name:'哈尔滨',lng:126.54,lat:45.80,date:'2025-01',days:4,note:'冰雪大世界、中央大街'},
+  {name:'乌鲁木齐',lng:87.62,lat:43.83,date:'2025-07',days:7,note:'天山、大巴扎、喀纳斯'},
+  {name:'拉萨',lng:91.10,lat:29.65,date:'2025-08',days:6,note:'布达拉宫、纳木错'},
+];
+
+// 旅行路线（按时间顺序连线）
+const FOOTPRINT_ROUTE = {
+  type:'Feature', properties:{name:'旅行路线'},
+  geometry:{ type:'LineString', coordinates:FOOTPRINT_CITIES.map(c=>[c.lng,c.lat]) },
+};
+
+// ── 个人兴趣点 ──
+const PERSONAL_POIS = [
+  {cat:'scenic',name:'故宫角楼',lng:116.397,lat:39.915,note:'最佳拍摄点',rating:5},
+  {cat:'scenic',name:'慕田峪长城',lng:116.56,lat:40.43,note:'比八达岭人少',rating:5},
+  {cat:'scenic',name:'西湖断桥',lng:120.15,lat:30.26,note:'残雪最美',rating:4},
+  {cat:'scenic',name:'洪崖洞夜景',lng:106.58,lat:29.56,note:'千与千寻取景地',rating:5},
+  {cat:'scenic',name:'大雁塔',lng:108.96,lat:34.22,note:'玄奘译经处',rating:4},
+  {cat:'scenic',name:'鼓浪屿日光岩',lng:118.07,lat:24.45,note:'俯瞰全岛',rating:4},
+  {cat:'scenic',name:'布达拉宫',lng:91.12,lat:29.66,note:'世界屋脊的明珠',rating:5},
+  {cat:'scenic',name:'天山天池',lng:88.12,lat:43.88,note:'瑶池仙境',rating:5},
+  {cat:'food',name:'护国寺小吃',lng:116.37,lat:39.94,note:'豌豆黄、驴打滚',rating:4},
+  {cat:'food',name:'成都小龙坎火锅',lng:104.06,lat:30.67,note:'必点毛肚',rating:5},
+  {cat:'food',name:'西安回民街老米家',lng:108.95,lat:34.27,note:'羊肉泡馍一绝',rating:5},
+  {cat:'food',name:'广州陶陶居',lng:113.26,lat:23.12,note:'百年早茶老字号',rating:4},
+  {cat:'food',name:'长沙超级文和友',lng:112.98,lat:28.19,note:'复古市井风',rating:4},
+  {cat:'food',name:'厦门黄则和',lng:118.09,lat:24.45,note:'花生汤绝了',rating:4},
+  {cat:'food',name:'青岛啤酒博物馆',lng:120.35,lat:36.08,note:'原浆啤酒',rating:5},
+  {cat:'food',name:'哈尔滨马迭尔',lng:126.63,lat:45.77,note:'冰棍必吃',rating:4},
+  {cat:'food',name:'乌鲁木齐国际大巴扎',lng:87.62,lat:43.80,note:'烤包子、手抓饭',rating:5},
+  {cat:'food',name:'拉萨光明港琼甜茶馆',lng:91.13,lat:29.65,note:'藏式甜茶',rating:4},
+];
+
+// ── 省级城镇化率数据（双变量地图第二变量） ──
+const PROVINCE_URBAN = {
+  '北京市':87.8,'上海市':89.3,'天津市':85.1,'江苏省':74.2,'浙江省':73.4,
+  '广东省':74.6,'福建省':70.1,'山东省':64.5,'湖北省':64.3,'湖南省':60.3,
+  '四川省':58.4,'河南省':57.1,'河北省':61.2,'辽宁省':73.0,'陕西省':63.9,
+  '安徽省':60.3,'江西省':62.5,'重庆市':70.4,'内蒙古':68.2,'广西':55.1,
+  '山西省':63.4,'吉林省':63.4,'黑龙江省':66.1,'云南省':51.7,'贵州省':54.8,
+  '甘肃省':53.1,'海南省':61.5,'宁夏':64.7,'青海省':58.4,'西藏':36.6,'新疆':53.0,
+};
+// ── 省级 GDP 数据（分级设色 + 双变量第一变量） ──
+const PROVINCE_GDP = {
+  '北京市':20.0,'上海市':19.0,'天津市':12.3,'江苏省':15.0,'浙江省':12.5,
+  '广东省':11.0,'福建省':11.3,'山东省':8.8,'湖北省':9.2,'湖南省':7.2,
+  '四川省':7.3,'河南省':6.5,'河北省':5.9,'辽宁省':6.8,'陕西省':7.5,
+  '安徽省':7.0,'江西省':6.9,'重庆市':9.4,'内蒙古':9.6,'广西':5.5,
+  '山西省':7.1,'吉林省':5.6,'黑龙江省':5.2,'云南省':6.1,'贵州省':5.3,
+  '甘肃省':4.5,'海南省':7.0,'宁夏':6.8,'青海省':5.8,'西藏':5.5,'新疆':6.5,
+};
+
+// ── 城市人口数据（比例符号） ──
+const CITY_POP = [
+  {name:'北京',lng:116.41,lat:39.90,pop:2188},{name:'上海',lng:121.49,lat:31.24,pop:2487},
+  {name:'广州',lng:113.33,lat:23.12,pop:1881},{name:'深圳',lng:114.06,lat:22.54,pop:1766},
+  {name:'成都',lng:104.06,lat:30.67,pop:2126},{name:'重庆',lng:106.57,lat:29.56,pop:3213},
+  {name:'杭州',lng:120.15,lat:30.24,pop:1237},{name:'武汉',lng:114.31,lat:30.59,pop:1373},
+  {name:'南京',lng:118.80,lat:32.06,pop:949},{name:'西安',lng:108.94,lat:34.26,pop:1316},
+  {name:'天津',lng:117.18,lat:39.12,pop:1373},{name:'长沙',lng:112.94,lat:28.23,pop:1042},
+  {name:'郑州',lng:113.63,lat:34.75,pop:1282},{name:'苏州',lng:120.60,lat:31.30,pop:1296},
+  {name:'青岛',lng:120.38,lat:36.07,pop:1034},{name:'昆明',lng:102.72,lat:25.04,pop:860},
+  {name:'哈尔滨',lng:126.54,lat:45.80,pop:942},{name:'厦门',lng:118.09,lat:24.48,pop:530},
+  {name:'海口',lng:110.20,lat:20.04,pop:300},
+];
+
+// 配色函数
+function gdpColor(val) {
+  if (val == null) return '#ccc';
+  if (val<6) return '#ffffb2'; if (val<8) return '#fecc5c';
+  if (val<11) return '#fd8d3c'; if (val<16) return '#e31a1c';
+  return '#800026';
+}
+
+function popRadius(pop) {
+  return 4 + (Math.sqrt(pop)-Math.sqrt(50))/(Math.sqrt(3300)-Math.sqrt(50))*24;
+}
+
+/* ============================================================
+   2. 地图初始化
+   ============================================================ */
+const map = new maplibregl.Map({
+  container:'map', style:BASEMAP_STYLES.versatiles.style,
+  center:BEIJING, zoom:4.5, pitch:0, bearing:0,
+  attributionControl:true,
+});
+
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-left');
+map.addControl(new maplibregl.ScaleControl({unit:'metric'}),'bottom-right');
+
+map.on('error',e => console.error('❌ MapLibre:',e.error?.message||e.error));
+
+// ── 图层初始化 ──
+map.on('load',()=>{
+  console.log('✅ 底图加载完成');
+  initCustomSources();
+  switchSection('overview');
+});
+
+function initCustomSources() {
+  // cities source（初始非聚合，供足迹/POI/比例符号复用）
+  if(!map.getSource(SRC_CITIES)) {
+    map.addSource(SRC_CITIES, {type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  }
+}
+
+/* ============================================================
+   3. 图层管理：按 section 切换
+   ============================================================ */
+let activeSection = null;
+let customLayers = [];  // 追踪自定义图层 ID
+
+function clearCustomLayers() {
+  customLayers.forEach(id => { if(map.getLayer(id)) map.removeLayer(id); });
+  customLayers = [];
+  document.getElementById('legend-box').classList.remove('show');
+  document.getElementById('info-body').innerHTML = '<p style="color:#999">点击地图上的要素查看详情</p>';
+  document.getElementById('stats-dash').classList.add('show');
+  // 重置 3D
+  if(map.getLayer('bldg-3d')) map.setLayoutProperty('bldg-3d','visibility','none');
+  if(map.getPitch()>0) map.easeTo({pitch:0,duration:800});
+}
+
+function addCustomLayer(id, spec) {
+  if(!map.getLayer(id)) {
+    map.addLayer(spec);
+  } else {
+    // 更新已有图层
+    if(spec.paint) Object.entries(spec.paint).forEach(([k,v])=>map.setPaintProperty(id,k,v));
+    if(spec.layout) Object.entries(spec.layout).forEach(([k,v])=>map.setLayoutProperty(id,k,v));
+  }
+  customLayers.push(id);
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 总览
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+function showOverview() {
+  clearCustomLayers();
+  map.flyTo({center:BEIJING,zoom:4.5,duration:1200});
+  document.getElementById('stats-dash').classList.add('show');
+  document.getElementById('layer-count').textContent = '4 套底图';
+  updateInfoPanel('总览','<p>欢迎浏览个人 GIS 作品集。通过左侧导航切换不同专题视图。</p><h4>🗺️ 底图</h4><p>VersaTiles 开源矢量瓦片（OSM 数据），4 套配色方案。</p><h4>📊 数据</h4><p>个人旅行足迹、POI 收藏、省级 GDP 专题、城市人口分析。</p>');
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 个人足迹
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+function showFootprints() {
+  clearCustomLayers();
+  map.flyTo({center:[108.5,35.5],zoom:4,duration:1500});
+  document.getElementById('stats-dash').classList.add('show');
+  document.getElementById('stat-cities').textContent = FOOTPRINT_CITIES.length;
+  document.getElementById('layer-count').textContent = FOOTPRINT_CITIES.length + ' 个城市';
+
+  // 旅行路线
+  map.addSource('footprint-route',{type:'geojson',data:FOOTPRINT_ROUTE});
+  addCustomLayer('fp-route',{id:'fp-route',type:'line',source:'footprint-route',
+    paint:{'line-color':'#e8833a','line-width':2.5,'line-dasharray':[4,2],'line-opacity':0.8}});
+  customLayers.push('footprint-route'); // 追踪 source
+
+  // 城市点
+  const fpGeoJSON = {type:'FeatureCollection',features:FOOTPRINT_CITIES.map(c=>({
+    type:'Feature',properties:c,geometry:{type:'Point',coordinates:[c.lng,c.lat]},
+  }))};
+  map.addSource('footprint-pts',{type:'geojson',data:fpGeoJSON});
+
+  addCustomLayer('fp-pts',{id:'fp-pts',type:'circle',source:'footprint-pts',
+    paint:{'circle-radius':['interpolate',['linear'],['get','days'],1,6,3,9,5,13,7,18],
+           'circle-color':'#e8833a','circle-opacity':0.75,
+           'circle-stroke-color':'#fff','circle-stroke-width':2}});
+
+  addCustomLayer('fp-labels',{id:'fp-labels',type:'symbol',source:'footprint-pts',
+    layout:{'text-field':['get','name'],'text-size':11,'text-offset':[0,-2],
+            'text-font':['Noto Sans Regular']},
+    paint:{'text-color':'#333','text-halo-color':'#fff','text-halo-width':1.5}});
+
+  // 点击交互
+  map.once('click','fp-pts',handleFootprintClick);
+
+  updateInfoPanel('🚶 个人足迹','<p><b>' + FOOTPRINT_CITIES.length + '</b> 个城市，横跨 <b>' +
+    [...new Set(FOOTPRINT_CITIES.map(c=>c.date.slice(0,4)))].join('、') + '</b> 年。</p>' +
+    '<h4>最近访问</h4><p>' + FOOTPRINT_CITIES.slice(-3).map(c=>'📍 '+c.name+' ('+c.date+')').join('<br>') + '</p>');
+}
+
+function handleFootprintClick(e) {
+  const p = e.features[0].properties;
+  document.getElementById('info-title').textContent = '📍 ' + p.name;
+  document.getElementById('info-body').innerHTML = `
+    <div class="stat-row"><span>访问日期</span><span class="stat-val">${p.date}</span></div>
+    <div class="stat-row"><span>停留天数</span><span class="stat-val">${p.days} 天</span></div>
+    <div class="stat-row"><span>笔记</span><span class="stat-val">${p.note}</span></div>`;
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 兴趣点收集
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+const POI_ICONS = {
+  scenic:  {color:'#e74c3c',icon:'fa-monument',label:'景点'},
+  food:    {color:'#e67e22',icon:'fa-utensils',label:'美食'},
+};
+
+function showPOIs() {
+  clearCustomLayers();
+  map.flyTo({center:[108.5,35.5],zoom:4.3,duration:1200});
+  document.getElementById('stats-dash').classList.add('show');
+  document.getElementById('stat-pois').textContent = PERSONAL_POIS.length;
+  document.getElementById('layer-count').textContent = PERSONAL_POIS.length + ' 个兴趣点';
+
+  const poiGeoJSON = {type:'FeatureCollection',features:PERSONAL_POIS.map(p=>({
+    type:'Feature',properties:p,geometry:{type:'Point',coordinates:[p.lng,p.lat]},
+  }))};
+
+  map.addSource('poi-src',{type:'geojson',data:poiGeoJSON});
+
+  // 景点
+  addCustomLayer('poi-scenic',{id:'poi-scenic',type:'circle',source:'poi-src',
+    filter:['==',['get','cat'],'scenic'],
+    paint:{'circle-radius':9,'circle-color':'#e74c3c','circle-opacity':0.78,
+           'circle-stroke-color':'#fff','circle-stroke-width':2}});
+
+  // 美食
+  addCustomLayer('poi-food',{id:'poi-food',type:'circle',source:'poi-src',
+    filter:['==',['get','cat'],'food'],
+    paint:{'circle-radius':8,'circle-color':'#e67e22','circle-opacity':0.78,
+           'circle-stroke-color':'#fff','circle-stroke-width':2}});
+
+  // 标签
+  addCustomLayer('poi-label',{id:'poi-label',type:'symbol',source:'poi-src',
+    layout:{'text-field':['get','name'],'text-size':10,'text-offset':[0,-1.8],
+            'text-font':['Noto Sans Regular']},
+    paint:{'text-color':'#333','text-halo-color':'#fff','text-halo-width':1.5}});
+
+  // 图例
+  showLegend([{c:'#e74c3c',l:'景点 (8个)'},{c:'#e67e22',l:'美食 (10个)'}],'POI 分类');
+
+  map.once('click','poi-scenic',handlePOIClick);
+  map.once('click','poi-food',handlePOIClick);
+
+  updateInfoPanel('📍 兴趣点收集','<p>共 <b>' + PERSONAL_POIS.length + '</b> 个收藏点：' +
+    PERSONAL_POIS.filter(p=>p.cat==='scenic').length + ' 景点 + ' +
+    PERSONAL_POIS.filter(p=>p.cat==='food').length + ' 美食。</p>' +
+    '<h4>⭐ 5星推荐</h4><p>' + PERSONAL_POIS.filter(p=>p.rating===5).map(p=>p.name).join('、') + '</p>');
+}
+
+function handlePOIClick(e) {
+  const p = e.features[0].properties;
+  const icon = POI_ICONS[p.cat];
+  document.getElementById('info-title').textContent = icon.icon + ' ' + p.name;
+  document.getElementById('info-body').innerHTML = `
+    <span class="tag ${p.cat}">${icon.label}</span>
+    <span style="font-size:12px">⭐ ${'★'.repeat(p.rating)}</span>
+    <p style="margin-top:8px">${p.note}</p>
+    <div class="stat-row" style="margin-top:8px"><span>坐标</span><span class="stat-val">${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</span></div>`;
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 分级设色图 (Choropleth)
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+async function showChoropleth() {
+  clearCustomLayers();
+  map.flyTo({center:[108.5,35.5],zoom:3.8,duration:1200});
+  document.getElementById('stats-dash').classList.remove('show');
+  document.getElementById('layer-count').textContent = '分级设色';
+
+  // 加载省份 GeoJSON
+  try {
+    const resp = await fetch('https://geo.datav.aliyun.com/areas_v3/bound/100000.json',
+      {signal:AbortSignal.timeout(10000)});
+    if (!resp.ok) throw new Error('HTTP '+resp.status);
+    const geojson = await resp.json();
+
+    // 为每个 feature 绑定 GDP 数据和颜色
+    geojson.features.forEach(f => {
+      const name = f.properties?.name || '';
+      let gdp = PROVINCE_GDP[name];
+      if (gdp == null) {
+        const short = name.replace(/[省市自治区]+$/,'');
+        for(const [k,v] of Object.entries(PROVINCE_GDP)) {
+          if(k.includes(short)||short.includes(k.replace(/[省市自治区]+$/,''))) {
+            gdp = v; break;
+          }
+        }
+      }
+      f.properties.gdp = gdp;
+      f.properties.gdpColor = gdpColor(gdp);  // 预计算颜色
+    });
+
+    map.addSource('province-src',{type:'geojson',data:geojson});
+
+    addCustomLayer('province-fill',{id:'province-fill',type:'fill',source:'province-src',
+      paint:{'fill-color':['get','gdpColor'],
+             'fill-opacity':0.78},
+      layout:{}});
+
+    addCustomLayer('province-line',{id:'province-line',type:'line',source:'province-src',
+      paint:{'line-color':'#ffffff','line-width':1.2}});
+
+    // 悬停高亮
+    map.on('mouseenter','province-fill',e => {
+      const p = e.features[0].properties;
+      document.getElementById('info-title').textContent = '🏛️ ' + (p.name||'未知');
+      document.getElementById('info-body').innerHTML = `<div class="stat-row"><span>人均 GDP</span><span class="stat-val">${p.gdp!=null?p.gdp.toFixed(1)+' 万元':'暂无数据'}</span></div>`;
+      map.setFeatureState({source:'province-src',id:e.features[0].id},{hover:true});
+    });
+    map.on('mouseleave','province-fill',() => {
+      map.removeFeatureState({source:'province-src'});
+    });
+
+    // 图例
+    showLegend([
+      {c:'#ffffb2',l:'< 6 万元'},{c:'#fecc5c',l:'6–8 万元'},
+      {c:'#fd8d3c',l:'8–11 万元'},{c:'#e31a1c',l:'11–16 万元'},
+      {c:'#800026',l:'≥ 16 万元'},{c:'#cccccc',l:'无数据'},
+    ],'人均 GDP 分级设色 (YlOrRd 顺序色带)');
+
+    updateInfoPanel('📊 分级设色图',
+      '<p><b>配色方案</b>: YlOrRd 顺序色带 — 从浅黄到深红表示人均 GDP 从低到高。</p>' +
+      '<p><b>数据来源</b>: 2023 年各省人均 GDP（万元）。</p>' +
+      '<p><b>交互</b>: 悬停省份查看具体数值。</p>');
+
+    document.getElementById('layer-count').textContent = geojson.features.length + ' 个区域';
+  } catch(e) {
+    console.warn('⚠️ 省份 GeoJSON 加载失败:', e.message);
+    document.getElementById('info-body').innerHTML = '<p style="color:#e74c3c">⚠️ 省份数据加载失败，请检查网络连接。</p>';
+  }
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 双变量地图 (Bivariate Choropleth)
+// 配色选择依据：
+//   双变量地图需要同时表达两个变量的空间格局及其交叉关系。
+//   本示例使用 3×3 双变量色阵（Stevens 风格）：
+//     - GDP 人均（行）：低→中→高  映射粉→灰→绿灰色调
+//     - 城镇化率（列）：低→中→高  映射暖→中→冷色调
+//     - 对角线（低-低到高-高）：灰粉 → 灰 → 灰绿，体现正相关预期
+//   色阵整体偏柔和，避免任一变量在视觉上压倒另一变量；
+//   四角颜色差异最大（低-低 vs 高-高），便于快速定位极端组合。
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+
+// 3×3 双变量色阵 [GDP行][城镇化列]
+const BIVARIATE_COLORS = [
+  // 低城镇化    中城镇化    高城镇化
+  ['#e8e8e8', '#b8d6be', '#73ae80'],  // 高GDP
+  ['#dfc2c7', '#b2abb4', '#7b8c7e'],  // 中GDP
+  ['#c8a0a8', '#9c8e97', '#647173'],  // 低GDP
+];
+
+function getBivariateColor(gdp, urban) {
+  if (gdp == null || urban == null) return '#cccccc';
+  // 分类：GDP 3档, 城镇化 3档
+  let gdpClass = gdp < 6.5 ? 2 : gdp < 11 ? 1 : 0;     // 0=高,1=中,2=低
+  let urbClass = urban < 58 ? 0 : urban < 68 ? 1 : 2;   // 0=低,1=中,2=高
+  return BIVARIATE_COLORS[gdpClass][urbClass];
+}
+
+function getBivariateCategory(gdp, urban) {
+  if (gdp == null || urban == null) return '无数据';
+  let g = gdp < 6.5 ? '低GDP' : gdp < 11 ? '中GDP' : '高GDP';
+  let u = urban < 58 ? '低城镇化' : urban < 68 ? '中城镇化' : '高城镇化';
+  return g + ' · ' + u;
+}
+
+async function showBivariate() {
+  clearCustomLayers();
+  map.flyTo({center:[108.5,35.5],zoom:3.8,duration:1200});
+  document.getElementById('stats-dash').classList.remove('show');
+  document.getElementById('layer-count').textContent = '双变量 3×3 色阵';
+
+  try {
+    const resp = await fetch('https://geo.datav.aliyun.com/areas_v3/bound/100000.json',
+      {signal:AbortSignal.timeout(10000)});
+    if (!resp.ok) throw new Error('HTTP '+resp.status);
+    const geojson = await resp.json();
+
+    geojson.features.forEach(f => {
+      const name = f.properties?.name || '';
+      let gdp = PROVINCE_GDP[name];
+      let urb = PROVINCE_URBAN[name];
+      if (gdp == null || urb == null) {
+        const short = name.replace(/[省市自治区]+$/,'');
+        for(const [k,v] of Object.entries(PROVINCE_GDP)) {
+          if(k.includes(short)||short.includes(k.replace(/[省市自治区]+$/,''))) { gdp = v; break; }
+        }
+        for(const [k,v] of Object.entries(PROVINCE_URBAN)) {
+          if(k.includes(short)||short.includes(k.replace(/[省市自治区]+$/,''))) { urb = v; break; }
+        }
+      }
+      f.properties.gdp = gdp;
+      f.properties.urban = urb;
+      f.properties.biColor = getBivariateColor(gdp, urb);
+      f.properties.biCat = getBivariateCategory(gdp, urb);
+    });
+
+    map.addSource('bivariate-src',{type:'geojson',data:geojson});
+
+    addCustomLayer('bivariate-fill',{id:'bivariate-fill',type:'fill',source:'bivariate-src',
+      paint:{'fill-color':['get','biColor'],'fill-opacity':0.82}});
+
+    addCustomLayer('bivariate-line',{id:'bivariate-line',type:'line',source:'bivariate-src',
+      paint:{'line-color':'#fff','line-width':1}});
+
+    // 悬停
+    map.on('mouseenter','bivariate-fill',e => {
+      const p = e.features[0].properties;
+      document.getElementById('info-title').textContent = '🟫 ' + (p.name||'未知');
+      document.getElementById('info-body').innerHTML = `
+        <div class="stat-row"><span>分类</span><span class="stat-val">${p.biCat}</span></div>
+        <div class="stat-row"><span>人均 GDP</span><span class="stat-val">${p.gdp!=null?p.gdp.toFixed(1)+' 万元':'暂无'}</span></div>
+        <div class="stat-row"><span>城镇化率</span><span class="stat-val">${p.urban!=null?p.urban.toFixed(1)+'%':'暂无'}</span></div>`;
+      map.setFeatureState({source:'bivariate-src',id:e.features[0].id},{hover:true});
+    });
+    map.on('mouseleave','bivariate-fill',() => map.removeFeatureState({source:'bivariate-src'}));
+
+    // 3×3 图例
+    const legHTML = [];
+    const gLabels = ['高 GDP (≥11万)','中 GDP (6.5-11万)','低 GDP (<6.5万)'];
+    const uLabels = ['低城镇化 (<58%)','中城镇化 (58-68%)','高城镇化 (≥68%)'];
+    legHTML.push('<div class="leg-title">🟫 双变量地图 — GDP × 城镇化率</div>');
+    legHTML.push('<div style="display:flex;gap:2px;margin:4px 0;"><span style="width:60px;flex-shrink:0"></span>');
+    uLabels.forEach(l => legHTML.push('<span style="flex:1;text-align:center;font-size:8px;color:#888">'+l+'</span>'));
+    legHTML.push('</div>');
+    for(let r=0;r<3;r++) {
+      legHTML.push('<div style="display:flex;align-items:center;gap:2px;margin:1px 0">');
+      legHTML.push('<span style="width:60px;font-size:9px;color:#666;text-align:right;padding-right:4px;flex-shrink:0">'+gLabels[r]+'</span>');
+      for(let c=0;c<3;c++) {
+        legHTML.push('<span style="flex:1;height:16px;background:'+BIVARIATE_COLORS[r][c]+';border-radius:2px;border:1px solid rgba(0,0,0,.08)"></span>');
+      }
+      legHTML.push('</div>');
+    }
+    legHTML.push('<div style="text-align:right;font-size:9px;color:#aaa;margin-top:2px">← 低 ← 城镇化率 → 高 →</div>');
+    document.getElementById('legend-box').innerHTML = legHTML.join('');
+    document.getElementById('legend-box').classList.add('show');
+
+    updateInfoPanel('🟫 双变量地图',
+      '<p><b>变量1</b>: 人均 GDP（万元）— 行方向，3 级分类</p>' +
+      '<p><b>变量2</b>: 城镇化率（%）  — 列方向，3 级分类</p>' +
+      '<p><b>色阵</b>: 3×3 共 9 色 — 灰粉对角渐变至灰绿，正相关区域（高-高/低-低）颜色最独特。</p>' +
+      '<p><b>配色方案选择</b>: 双变量色阵需要两个变量在视觉上均等权重。Stevens 风格柔和色阵通过控制饱和度和色相偏移实现两变量"无主导"表达，对角线从粉灰过渡到绿灰，体现经济发展与城镇化的正相关预期。四角色差最大，便于快速识别极端组合（如高GDP低城镇化 vs 低GDP高城镇化）。</p>');
+
+    document.getElementById('layer-count').textContent = geojson.features.length + ' 个区域';
+  } catch(e) {
+    console.warn('⚠️ 省份 GeoJSON 加载失败:', e.message);
+    document.getElementById('info-body').innerHTML = '<p style="color:#e74c3c">⚠️ 省份数据加载失败。</p>';
+  }
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 比例符号图
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+function showPropSymbols() {
+  clearCustomLayers();
+  map.flyTo({center:[108.5,35.5],zoom:3.8,duration:1200});
+  document.getElementById('stats-dash').classList.remove('show');
+  document.getElementById('layer-count').textContent = '比例符号';
+
+  const geoJSON = {type:'FeatureCollection',features:CITY_POP.map(c=>({
+    type:'Feature',properties:c,geometry:{type:'Point',coordinates:[c.lng,c.lat]},
+  }))};
+
+  map.addSource('pops-src',{type:'geojson',data:geoJSON});
+
+  addCustomLayer('pops-circle',{id:'pops-circle',type:'circle',source:'pops-src',
+    paint:{'circle-radius':['*',['sqrt',['get','pop']],0.42],
+           'circle-color':'#3498db','circle-opacity':0.6,
+           'circle-stroke-color':'#2c3e50','circle-stroke-width':1.8}});
+
+  addCustomLayer('pops-label',{id:'pops-label',type:'symbol',source:'pops-src',
+    layout:{'text-field':['get','name'],'text-size':10,'text-offset':[0,-2.2],
+            'text-font':['Noto Sans Regular']},
+    paint:{'text-color':'#333','text-halo-color':'#fff','text-halo-width':1.2}});
+
+  // 图例
+  const refs = [100,500,1000,2000,3200];
+  const legHTML = refs.map(r=>{
+    const rad = popRadius(r);
+    return `<div class="leg-row"><svg width="40" height="30"><circle cx="${20+rad}" cy="15" r="${rad}" fill="rgba(52,152,219,.6)" stroke="#2c3e50" stroke-width="1.5"/></svg><span>${r>=1000?(r/1000).toFixed(0)+' 千万':r+' 万'}</span></div>`;
+  }).join('');
+  document.getElementById('legend-box').innerHTML =
+    '<div class="leg-title">🔵 城市人口 (万人) — 半径 ∝ √人口</div>' + legHTML;
+  document.getElementById('legend-box').classList.add('show');
+
+  map.once('click','pops-circle',e => {
+    const p = e.features[0].properties;
+    document.getElementById('info-title').textContent = '🏙️ ' + p.name;
+    document.getElementById('info-body').innerHTML = `<div class="stat-row"><span>常住人口</span><span class="stat-val">${p.pop} 万人</span></div>`;
+  });
+
+  updateInfoPanel('🔵 比例符号图',
+    '<p><b>映射方式</b>: 圆面积 ∝ 人口数（平方根映射半径）。</p>' +
+    '<p><b>数据</b>: ' + CITY_POP.length + ' 个主要城市常住人口。</p>' +
+    '<p><b>视觉编码</b>: 更大圆 = 更多人口。点击查看详情。</p>');
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 3D 城市建筑
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+function show3D() {
+  clearCustomLayers();
+  document.getElementById('stats-dash').classList.remove('show');
+  document.getElementById('layer-count').textContent = '3D 建筑拉伸';
+
+  addCustomLayer('bldg-3d',{id:'bldg-3d',type:'fill-extrusion',source:SRC_VT,
+    'source-layer':'buildings',
+    filter:['!=',['get','building'],'undefined'],
+    paint:{'fill-extrusion-color':['interpolate',['linear'],['fill-extrusion-height'],
+             0,'#e8e4df',30,'#d4c8b8',100,'#b8a898',300,'#8c7c6c'],
+           'fill-extrusion-height':['coalesce',
+             ['to-number',['get','height']],
+             ['*',['to-number',['coalesce',['get','building:levels'],1]],3.5],8],
+           'fill-extrusion-base-height':['coalesce',['to-number',['get','min_height']],0],
+           'fill-extrusion-opacity':0.85},
+    layout:{visibility:'visible'}});
+
+  // 飞到北京 CBD
+  map.flyTo({center:[116.46,39.91],zoom:14.5,pitch:55,bearing:20,duration:2000});
+
+  updateInfoPanel('🏗️ 3D 城市建筑',
+    '<p><b>技术</b>: MapLibre GL JS fill-extrusion 图层。</p>' +
+    '<p><b>数据</b>: OSM buildings 图层（VersaTiles 矢量瓦片）。</p>' +
+    '<p><b>高度映射</b>: coalesce(height, levels×3.5, 8) — 三级回退取值。</p>' +
+    '<p><b>操作</b>: 右键拖拽旋转 · Ctrl+拖拽调整俯仰角 · 滚轮缩放。</p><p>切换到其他 section 自动退出 3D 模式。</p>');
+}
+
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+// SECTION: 关于
+// ≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡≡
+function showAbout() {
+  clearCustomLayers();
+  map.flyTo({center:BEIJING,zoom:4.5,duration:1000});
+  document.getElementById('stats-dash').classList.add('show');
+  document.getElementById('layer-count').textContent = 'MapLibre GL JS';
+
+  updateInfoPanel('ℹ️ 关于作品集',
+    '<h4>🛠️ 技术栈</h4>' +
+    '<p>MapLibre GL JS 4.7 · VersaTiles OSM 矢量瓦片 · GeoJSON · 数据驱动样式 · fill-extrusion 3D</p>' +
+    '<h4>📂 数据图层</h4>' +
+    '<p>① 个人足迹 — GeoJSON LineString + Circle 分级符号</p>' +
+    '<p>② 兴趣点 — 按分类着色 circle + symbol 标注</p>' +
+    '<p>③ 分级设色图 — 各省人均 GDP (YlOrRd 顺序色带)</p>' +
+    '<p>④ 比例符号图 — 城市人口 r ∝ √pop</p>' +
+    '<p>⑤ 3D 建筑 — fill-extrusion + coalesce 高度回退</p>' +
+    '<h4>🎨 配色方案</h4>' +
+    '<p>顺序色带 (Sequential): 人均 GDP 低→高 → YlOrRd 浅黄→深红</p>' +
+    '<p>定性色带 (Qualitative): POI 分类 → 红/橙 离散色相</p>' +
+    '<h4>⌨️ 快捷键</h4>' +
+    '<p><kbd>1</kbd>-<kbd>5</kbd> 切换 section · <kbd>B</kbd> 切换底图</p>');
+}
+
+/* ============================================================
+   4. Section 路由
+   ============================================================ */
+const SECTIONS = {
+  overview:   {title:'🗺️ 总览',         fn:showOverview},
+  footprints: {title:'🚶 个人足迹',     fn:showFootprints},
+  pois:       {title:'📍 兴趣点收集',   fn:showPOIs},
+  choropleth: {title:'📊 分级设色图',   fn:showChoropleth},
+  bivariate:  {title:'🟫 双变量地图',   fn:showBivariate},
+  symbols:    {title:'🔵 比例符号图',   fn:showPropSymbols},
+  '3d':       {title:'🏗️ 3D 城市建筑', fn:show3D},
+  about:      {title:'ℹ️ 关于作品集',   fn:showAbout},
+};
+
+function switchSection(key) {
+  activeSection = key;
+  const sec = SECTIONS[key];
+  document.getElementById('section-title').textContent = sec.title;
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+  document.querySelector(`[data-section="${key}"]`)?.classList.add('active');
+  sec.fn();
+}
+
+// 侧边导航点击
+document.querySelectorAll('.nav-item').forEach(el => {
+  el.addEventListener('click',() => switchSection(el.dataset.section));
+});
+
+// 快捷键
+document.addEventListener('keydown',e => {
+  if(e.target.tagName==='INPUT') return;
+  const keys = ['1','2','3','4','5','6','7','8'];
+  const sections = Object.keys(SECTIONS);
+  if(keys.includes(e.key) && sections[e.key-1]) switchSection(sections[e.key-1]);
+  if(e.key==='b'||e.key==='B') cycleBasemap();
+});
+
+/* ============================================================
+   5. 底图切换
+   ============================================================ */
+let currentBasemap = 'versatiles';
+
+function switchBasemap(key) {
+  if(currentBasemap===key) return;
+  currentBasemap = key;
+  map.setStyle(BASEMAP_STYLES[key].style,{diff:false});
+
+  map.once('style.load',()=>{
+    initCustomSources();
+    if(activeSection && SECTIONS[activeSection]) {
+      SECTIONS[activeSection].fn();
+    }
+  });
+
+  document.querySelectorAll('.basemap-btn').forEach(b=>b.classList.remove('active'));
+  document.querySelector(`[data-basemap="${key}"]`)?.classList.add('active');
+}
+
+function cycleBasemap() {
+  const keys = Object.keys(BASEMAP_STYLES);
+  const idx = keys.indexOf(currentBasemap);
+  switchBasemap(keys[(idx+1)%keys.length]);
+}
+
+document.querySelectorAll('.basemap-btn').forEach(b=>{
+  b.addEventListener('click',()=>switchBasemap(b.dataset.basemap));
+});
+
+/* ============================================================
+   6. 辅助功能
+   ============================================================ */
+// 侧边栏折叠
+let sidebarOpen = true;
+document.getElementById('btn-toggle-sidebar').addEventListener('click',()=>{
+  sidebarOpen = !sidebarOpen;
+  document.getElementById('sidebar').classList.toggle('collapsed',!sidebarOpen);
+});
+
+// 信息面板切换
+let infoOpen = true;
+document.getElementById('btn-toggle-info').addEventListener('click',()=>{
+  infoOpen = !infoOpen;
+  document.getElementById('info-panel').classList.toggle('hidden',!infoOpen);
+});
+
+function updateInfoPanel(title, bodyHTML) {
+  document.getElementById('info-title').textContent = title;
+  document.getElementById('info-body').innerHTML = bodyHTML;
+}
+
+function showLegend(rows, title) {
+  const box = document.getElementById('legend-box');
+  box.innerHTML = '<div class="leg-title">' + title + '</div>' +
+    rows.map(r=>`<div class="leg-row"><span class="leg-swatch" style="background:${r.c}"></span>${r.l}</div>`).join('');
+  box.classList.add('show');
+}
+
+/* ============================================================
+   7. 启动
+   ============================================================ */
+console.log(`
+╔══════════════════════════════════════════╗
+║  🗺️  个人 GIS 作品集                 ║
+║  MapLibre GL JS · 矢量瓦片 · 专题图  ║
+╠══════════════════════════════════════════╣
+║  足迹 · POI · 分级设色 · 比例符号    ║
+║  3D 建筑 · 多底图 · 统一交互体验     ║
+║  ⌨️ 1-5 切换视图  B 切换底图         ║
+╚══════════════════════════════════════════╝
+`);
+</script>
+
+</body>
+</html>

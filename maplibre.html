@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MapLibre GL JS — 矢量瓦片 · 数据驱动样式 · 点聚合 · 3D 建筑</title>
+
+<!-- MapLibre GL JS -->
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<!-- Font Awesome -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+<style>
+/* ============================================================
+   RESET & BASE
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;overflow:hidden;background:#111}
+
+/* 确保 map 容器有明确高度 — 地图无法显示的首要原因往往是容器高度为 0 */
+#map{width:100%;height:100%;min-height:400px}
+
+/* ============================================================
+   STYLE SWITCHER PANEL
+   ============================================================ */
+#style-panel{
+  position:absolute;top:12px;left:12px;z-index:10;
+  width:240px;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);
+  border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.25);overflow:hidden;
+  transition:transform .3s,opacity .3s;
+}
+#style-panel.collapsed{transform:translateX(-260px);opacity:0;pointer-events:none}
+
+#style-panel .panel-header{
+  background:linear-gradient(135deg,#1a3a5c,#0d2137);color:#fff;
+  padding:12px 14px;font-size:14px;font-weight:700;
+  display:flex;align-items:center;gap:8px;
+}
+#style-panel .panel-body{padding:8px;max-height:460px;overflow-y:auto}
+
+.style-section{margin-bottom:10px}
+.style-section-title{font-size:10px;color:#999;text-transform:uppercase;letter-spacing:1px;padding:4px 8px;margin-bottom:4px}
+
+.style-btn{
+  display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;
+  border:none;border-radius:6px;background:#f8f9fa;cursor:pointer;
+  font-size:12px;color:#333;transition:all .15s;margin-bottom:3px;text-align:left;
+}
+.style-btn:hover{background:#e8f0fe}
+.style-btn.active{background:#1a73e8;color:#fff}
+.style-btn .swatch{width:18px;height:18px;border-radius:50%;flex-shrink:0;border:2px solid rgba(0,0,0,.1)}
+.style-btn.active .swatch{border-color:rgba(255,255,255,.5)}
+
+/* 状态指示 */
+.status-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:auto;flex-shrink:0}
+.status-dot.ok{background:#4caf50}
+.status-dot.err{background:#f44336}
+
+/* ============================================================
+   PANEL TOGGLE + TOOLBAR
+   ============================================================ */
+#toggle-panel{
+  position:absolute;top:12px;left:260px;z-index:11;
+  width:32px;height:32px;border-radius:8px;border:2px solid rgba(0,0,0,.15);
+  background:#fff;cursor:pointer;font-size:14px;color:#333;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 8px rgba(0,0,0,.18);transition:left .3s;
+}
+#toggle-panel.moved{left:12px}
+
+#toolbar{
+  position:absolute;top:12px;right:12px;z-index:10;
+  display:flex;flex-direction:column;gap:6px;
+}
+.tool-btn{
+  width:38px;height:38px;border-radius:8px;border:2px solid rgba(0,0,0,.15);
+  background:#fff;font-size:16px;cursor:pointer;color:#333;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 8px rgba(0,0,0,.18);transition:all .2s;position:relative;
+}
+.tool-btn:hover{background:#f0f4ff;border-color:#1a73e8}
+.tool-btn.active{background:#1a73e8;color:#fff;border-color:#1a73e8}
+
+.tool-btn[data-tip]::after{
+  content:attr(data-tip);position:absolute;right:46px;top:50%;
+  transform:translateY(-50%);background:#333;color:#fff;
+  font-size:11px;padding:4px 8px;border-radius:4px;white-space:nowrap;
+  pointer-events:none;opacity:0;transition:opacity .2s;
+}
+.tool-btn:hover[data-tip]::after{opacity:1}
+
+/* ============================================================
+   INFO BAR
+   ============================================================ */
+#info-bar{
+  position:absolute;bottom:16px;left:50%;transform:translateX(-50%);z-index:10;
+  background:rgba(0,0,0,.78);color:#fff;padding:8px 18px;border-radius:20px;
+  font-size:12px;display:flex;gap:14px;align-items:center;pointer-events:none;
+}
+#info-bar .coord{font-family:'SF Mono','Cascadia Code',monospace}
+#info-bar .badge{background:#1a73e8;padding:3px 10px;border-radius:10px;font-size:11px}
+
+/* ============================================================
+   3D NOTICE
+   ============================================================ */
+#notice-3d{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  z-index:20;background:rgba(0,0,0,.85);color:#fff;
+  padding:16px 24px;border-radius:12px;font-size:14px;
+  text-align:center;pointer-events:none;opacity:0;transition:opacity .4s;
+}
+#notice-3d.show{opacity:1}
+
+/* ============================================================
+   POPUP OVERRIDES
+   ============================================================ */
+.maplibregl-popup-content{border-radius:10px!important;box-shadow:0 4px 16px rgba(0,0,0,.25)!important;padding:10px 14px!important;font-size:12px!important;line-height:1.6!important}
+
+.panel-body::-webkit-scrollbar{width:4px}
+.panel-body::-webkit-scrollbar-thumb{background:#ccc;border-radius:2px}
+
+@media(max-width:600px){
+  #style-panel{width:210px}#toggle-panel{left:230px}
+  .tool-btn{width:34px;height:34px;font-size:14px}
+  #info-bar{font-size:10px;gap:6px;padding:6px 12px}
+}
+</style>
+</head>
+<body>
+
+<!-- =========================================================
+     MAP
+     ========================================================= -->
+<div id="map"></div>
+
+<!-- =========================================================
+     STYLE PANEL
+     ========================================================= -->
+<button id="toggle-panel" title="样式面板"><i class="fa-solid fa-palette"></i></button>
+
+<div id="style-panel">
+  <div class="panel-header"><i class="fa-solid fa-layer-group"></i> 样式 & 底图切换</div>
+  <div class="panel-body">
+    <div class="style-section">
+      <div class="style-section-title">🗺️ 矢量瓦片底图</div>
+      <button class="style-btn active" data-style="versatiles">
+        <span class="swatch" style="background:linear-gradient(135deg,#a5bfdd,#f0e6c8,#c3d9a5)"></span>
+        VersaTiles 彩色
+        <span class="status-dot ok" id="status-versatiles"></span>
+      </button>
+      <button class="style-btn" data-style="light">
+        <span class="swatch" style="background:linear-gradient(135deg,#e8e8e8,#f5f5f5)"></span>
+        浅色专业版
+      </button>
+      <button class="style-btn" data-style="dark">
+        <span class="swatch" style="background:linear-gradient(135deg,#2a2a2a,#1a1a2e)"></span>
+        深色主题
+      </button>
+      <button class="style-btn" data-style="greyscale">
+        <span class="swatch" style="background:linear-gradient(135deg,#999,#ddd)"></span>
+        简约灰度
+      </button>
+    </div>
+    <div class="style-section">
+      <div class="style-section-title">🎨 数据图层配色</div>
+      <button class="style-btn active" data-color="blues">
+        <span class="swatch" style="background:linear-gradient(135deg,#c6dbef,#2171b5)"></span>
+        蓝色系 (人口)
+      </button>
+      <button class="style-btn" data-color="oranges">
+        <span class="swatch" style="background:linear-gradient(135deg,#fee6ce,#e6550d)"></span>
+        橙色系 (热度)
+      </button>
+      <button class="style-btn" data-color="greens">
+        <span class="swatch" style="background:linear-gradient(135deg,#c7e9c0,#238b45)"></span>
+        绿色系 (生态)
+      </button>
+      <button class="style-btn" data-color="magma">
+        <span class="swatch" style="background:linear-gradient(135deg,#f3d0f3,#8a0e6e)"></span>
+        Magma (密度)
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- =========================================================
+     TOOLBAR
+     ========================================================= -->
+<div id="toolbar">
+  <button class="tool-btn" id="btn-3d" data-tip="3D 建筑拉伸" title="3D 建筑 (按 3)"><i class="fa-solid fa-building"></i></button>
+  <button class="tool-btn" id="btn-cluster" data-tip="点聚合" title="点聚合 (按 C)"><i class="fa-solid fa-circle-dot"></i></button>
+  <button class="tool-btn" id="btn-reset" data-tip="重置指北" title="重置 (按 R)"><i class="fa-solid fa-compass"></i></button>
+  <button class="tool-btn" id="btn-fullscreen" data-tip="全屏" title="全屏"><i class="fa-solid fa-expand"></i></button>
+</div>
+
+<!-- =========================================================
+     INFO BAR
+     ========================================================= -->
+<div id="info-bar">
+  <span>📍 <span class="coord" id="lng-txt">--</span></span>
+  <span><span class="coord" id="lat-txt">--</span></span>
+  <span class="badge" id="zoom-txt">Z 5</span>
+  <span class="badge" id="pitch-txt" style="background:#e67e22;">倾斜 0°</span>
+</div>
+
+<div id="notice-3d">🏗️ 3D 建筑模式已开启<br><small>右键拖拽旋转 · Ctrl+拖拽调整俯仰</small></div>
+
+<!-- =========================================================
+     SCRIPTS
+     ========================================================= -->
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+<script>
+/* ============================================================
+   0. 常量
+   ============================================================ */
+const BEIJING = [116.4074, 39.9042];
+
+// VersaTiles 矢量瓦片 — 已验证可访问 (2026-06-11)
+const VT_TILES    = 'https://tiles.versatiles.org/tiles/osm/{z}/{x}/{y}.mvt';
+const VT_TILEJSON = 'https://tiles.versatiles.org/tiles/osm/tiles.json';
+const VT_GLYPHS   = 'https://tiles.versatiles.org/fonts/{fontstack}/{range}.pbf';
+
+// 源引用名
+const SRC = 'vt-osm';
+
+// ══════════════════════════════════════════════════════════════
+// 已验证的 VersaTiles 图层名称（来自 TileJSON vector_layers）
+// ══════════════════════════════════════════════════════════════
+// ocean, land, buildings, boundaries, place_labels, pois,
+// street_labels, street_polygons, bridges, aerialways,
+// addresses, dam_lines, dam_polygons, ferries, pier_lines,
+// pier_polygons, public_transport, sites, boundary_labels,
+// street_labels_points
+// maxzoom: 14
+
+/* ============================================================
+   1. 底图 Style JSON 定义（3 套，使用已验证的图层名）
+   ============================================================ */
+
+function buildBaseSource() {
+  return {
+    type: 'vector',
+    tiles: [VT_TILES],        // 直接指定 tiles 而非 url TileJSON（更可靠）
+    minzoom: 0,
+    maxzoom: 14,
+  };
+}
+
+/**
+ * VersaTiles 彩色 — 默认底图
+ */
+const STYLE_VERSATILES = {
+  version: 8,
+  name: 'VersaTiles 彩色',
+  glyphs: VT_GLYPHS,
+  sources: { [SRC]: buildBaseSource() },
+  layers: [
+    { id:'bg', type:'background', paint:{'background-color':'#f8f4f0'} },
+
+    // 海洋
+    { id:'ocean', type:'fill', source:SRC, 'source-layer':'ocean',
+      paint:{'fill-color':'#a0c8f0','fill-opacity':0.65} },
+
+    // 陆地
+    { id:'land', type:'fill', source:SRC, 'source-layer':'land',
+      paint:{'fill-color':'#f2efe9','fill-opacity':0.55} },
+
+    // 建筑底面
+    { id:'bldg-base', type:'fill', source:SRC, 'source-layer':'buildings',
+      paint:{'fill-color':'#e0d8cf','fill-opacity':0.5} },
+
+    // 街道多边形（主要道路）
+    { id:'street-poly', type:'fill', source:SRC, 'source-layer':'street_polygons',
+      paint:{'fill-color':'#ffffff','fill-opacity':0.65} },
+
+    // 桥梁
+    { id:'bridges', type:'line', source:SRC, 'source-layer':'bridges',
+      paint:{'line-color':'#ddd','line-width':2} },
+
+    // 缆车/索道
+    { id:'aerialways', type:'line', source:SRC, 'source-layer':'aerialways',
+      paint:{'line-color':'#ccc','line-width':1,'line-dasharray':[3,2]} },
+
+    // 地名标签
+    { id:'place-labels', type:'symbol', source:SRC, 'source-layer':'place_labels',
+      filter:['>=',['get','rank'],1],
+      layout:{'text-field':['get','name'],'text-size':12,'text-font':['Noto Sans Regular']},
+      paint:{'text-color':'#555','text-halo-color':'#fff','text-halo-width':1.5} },
+
+    // POI 点
+    { id:'pois', type:'symbol', source:SRC, 'source-layer':'pois',
+      layout:{'text-field':['get','name'],'text-size':9,'text-font':['Noto Sans Regular']},
+      paint:{'text-color':'#777','text-halo-color':'#fff','text-halo-width':1} },
+  ],
+};
+
+/**
+ * 浅色专业版
+ */
+const STYLE_LIGHT = {
+  version:8, name:'浅色专业版', glyphs:VT_GLYPHS,
+  sources:{[SRC]:buildBaseSource()},
+  layers:[
+    {id:'bg',type:'background',paint:{'background-color':'#fafaf9'}},
+    {id:'ocean',type:'fill',source:SRC,'source-layer':'ocean',
+     paint:{'fill-color':'#d4e4f7','fill-opacity':0.6}},
+    {id:'land',type:'fill',source:SRC,'source-layer':'land',
+     paint:{'fill-color':'#f5f3f0','fill-opacity':0.5}},
+    {id:'bldg',type:'fill',source:SRC,'source-layer':'buildings',
+     paint:{'fill-color':'#e8e4df','fill-opacity':0.4}},
+    {id:'street',type:'fill',source:SRC,'source-layer':'street_polygons',
+     paint:{'fill-color':'#ffffff','fill-opacity':0.7}},
+    {id:'bridge',type:'line',source:SRC,'source-layer':'bridges',
+     paint:{'line-color':'#e0e0e0','line-width':1.5}},
+    {id:'place',type:'symbol',source:SRC,'source-layer':'place_labels',
+     filter:['>=',['get','rank'],1],
+     layout:{'text-field':['get','name'],'text-size':11,'text-font':['Noto Sans Regular']},
+     paint:{'text-color':'#666','text-halo-color':'#fff','text-halo-width':1.5}},
+    {id:'poi',type:'symbol',source:SRC,'source-layer':'pois',
+     layout:{'text-field':['get','name'],'text-size':8,'text-font':['Noto Sans Regular']},
+     paint:{'text-color':'#888','text-halo-color':'#fff','text-halo-width':1}},
+  ],
+};
+
+/**
+ * 深色主题
+ */
+const STYLE_DARK = {
+  version:8, name:'深色主题', glyphs:VT_GLYPHS,
+  sources:{[SRC]:buildBaseSource()},
+  layers:[
+    {id:'bg',type:'background',paint:{'background-color':'#1a1a2e'}},
+    {id:'ocean',type:'fill',source:SRC,'source-layer':'ocean',
+     paint:{'fill-color':'#1c3a5c','fill-opacity':0.8}},
+    {id:'land',type:'fill',source:SRC,'source-layer':'land',
+     paint:{'fill-color':'#252835','fill-opacity':0.5}},
+    {id:'bldg',type:'fill',source:SRC,'source-layer':'buildings',
+     paint:{'fill-color':'#333840','fill-opacity':0.45}},
+    {id:'street',type:'fill',source:SRC,'source-layer':'street_polygons',
+     paint:{'fill-color':'#2a2d38','fill-opacity':0.6}},
+    {id:'bridge',type:'line',source:SRC,'source-layer':'bridges',
+     paint:{'line-color':'#2a3040','line-width':1.5}},
+    {id:'place',type:'symbol',source:SRC,'source-layer':'place_labels',
+     filter:['>=',['get','rank'],1],
+     layout:{'text-field':['get','name'],'text-size':11,'text-font':['Noto Sans Regular']},
+     paint:{'text-color':'#bbb','text-halo-color':'#1a1a2e','text-halo-width':1.5}},
+    {id:'poi',type:'symbol',source:SRC,'source-layer':'pois',
+     layout:{'text-field':['get','name'],'text-size':8,'text-font':['Noto Sans Regular']},
+     paint:{'text-color':'#999','text-halo-color':'#1a1a2e','text-halo-width':1}},
+  ],
+};
+
+/**
+ * 简约灰度
+ */
+const STYLE_GREYSCALE = {
+  version:8, name:'简约灰度', glyphs:VT_GLYPHS,
+  sources:{[SRC]:buildBaseSource()},
+  layers:[
+    {id:'bg',type:'background',paint:{'background-color':'#f0f0f0'}},
+    {id:'ocean',type:'fill',source:SRC,'source-layer':'ocean',
+     paint:{'fill-color':'#cccccc','fill-opacity':0.55}},
+    {id:'land',type:'fill',source:SRC,'source-layer':'land',
+     paint:{'fill-color':'#e8e8e8','fill-opacity':0.4}},
+    {id:'bldg',type:'fill',source:SRC,'source-layer':'buildings',
+     paint:{'fill-color':'#dddddd','fill-opacity':0.35}},
+    {id:'street',type:'fill',source:SRC,'source-layer':'street_polygons',
+     paint:{'fill-color':'#ffffff','fill-opacity':0.65}},
+    {id:'bridge',type:'line',source:SRC,'source-layer':'bridges',
+     paint:{'line-color':'#ddd','line-width':1.2}},
+    {id:'place',type:'symbol',source:SRC,'source-layer':'place_labels',
+     filter:['>=',['get','rank'],1],
+     layout:{'text-field':['get','name'],'text-size':11,'text-font':['Noto Sans Regular']},
+     paint:{'text-color':'#888','text-halo-color':'#f0f0f0','text-halo-width':1.5}},
+    {id:'poi',type:'symbol',source:SRC,'source-layer':'pois',
+     layout:{'text-field':['get','name'],'text-size':8,'text-font':['Noto Sans Regular']},
+     paint:{'text-color':'#999','text-halo-color':'#f0f0f0','text-halo-width':1}},
+  ],
+};
+
+const STYLE_REGISTRY = {
+  versatiles: { label:'VersaTiles 彩色', style: STYLE_VERSATILES },
+  light:      { label:'浅色专业版',     style: STYLE_LIGHT },
+  dark:       { label:'深色主题',       style: STYLE_DARK },
+  greyscale:  { label:'简约灰度',       style: STYLE_GREYSCALE },
+};
+
+/* ============================================================
+   2. 数据驱动配色方案
+   ============================================================ */
+const COLOR_SCHEMES = {
+  blues:   { name:'蓝色系', ramp:[['interpolate',['linear'],['get','pop'],50,'#deebf7',500,'#9ecae1',1000,'#4292c6',2000,'#2171b5',3300,'#08306b']] },
+  oranges: { name:'橙色系', ramp:[['interpolate',['linear'],['get','pop'],50,'#fff5eb',500,'#fdd0a2',1000,'#fd8d3c',2000,'#d94801',3300,'#7f2704']] },
+  greens:  { name:'绿色系', ramp:[['interpolate',['linear'],['get','pop'],50,'#edf8e9',500,'#a1d99b',1000,'#41ab5d',2000,'#238b45',3300,'#00441b']] },
+  magma:   { name:'Magma',  ramp:[['interpolate',['linear'],['get','pop'],50,'#f3d0f3',500,'#d87cbd',1000,'#bb3754',2000,'#8a0e6e',3300,'#1a0a2e']] },
+};
+
+/* ============================================================
+   3. 城市 GeoJSON 数据
+   ============================================================ */
+const CITIES_DATA = {
+  type:'FeatureCollection',
+  features: [
+    {name:'北京',lng:116.41,lat:39.90,pop:2188,c:'一线'},{name:'上海',lng:121.49,lat:31.24,pop:2487,c:'一线'},
+    {name:'广州',lng:113.33,lat:23.12,pop:1881,c:'一线'},{name:'深圳',lng:114.06,lat:22.54,pop:1766,c:'一线'},
+    {name:'成都',lng:104.06,lat:30.67,pop:2126,c:'新一线'},{name:'重庆',lng:106.57,lat:29.56,pop:3213,c:'新一线'},
+    {name:'杭州',lng:120.15,lat:30.24,pop:1237,c:'新一线'},{name:'武汉',lng:114.31,lat:30.59,pop:1373,c:'新一线'},
+    {name:'南京',lng:118.80,lat:32.06,pop:949,c:'新一线'},{name:'西安',lng:108.94,lat:34.26,pop:1316,c:'新一线'},
+    {name:'天津',lng:117.18,lat:39.12,pop:1373,c:'新一线'},{name:'长沙',lng:112.94,lat:28.23,pop:1042,c:'新一线'},
+    {name:'郑州',lng:113.63,lat:34.75,pop:1282,c:'新一线'},{name:'苏州',lng:120.60,lat:31.30,pop:1296,c:'新一线'},
+    {name:'青岛',lng:120.38,lat:36.07,pop:1034,c:'新一线'},{name:'昆明',lng:102.72,lat:25.04,pop:860,c:'二线'},
+    {name:'合肥',lng:117.23,lat:31.82,pop:963,c:'二线'},{name:'福州',lng:119.30,lat:26.07,pop:844,c:'二线'},
+    {name:'哈尔滨',lng:126.54,lat:45.80,pop:942,c:'二线'},{name:'沈阳',lng:123.43,lat:41.81,pop:914,c:'二线'},
+    {name:'大连',lng:121.61,lat:38.91,pop:753,c:'二线'},{name:'厦门',lng:118.09,lat:24.48,pop:530,c:'二线'},
+    {name:'贵阳',lng:106.63,lat:26.65,pop:622,c:'二线'},{name:'南宁',lng:108.37,lat:22.82,pop:889,c:'二线'},
+    {name:'南昌',lng:115.86,lat:28.68,pop:653,c:'二线'},{name:'太原',lng:112.55,lat:37.87,pop:543,c:'二线'},
+    {name:'石家庄',lng:114.51,lat:38.04,pop:1122,c:'二线'},{name:'济南',lng:117.00,lat:36.68,pop:933,c:'二线'},
+    {name:'兰州',lng:103.83,lat:36.06,pop:438,c:'二线'},{name:'乌鲁木齐',lng:87.62,lat:43.83,pop:408,c:'二线'},
+    {name:'呼和浩特',lng:111.75,lat:40.84,pop:355,c:'三线'},{name:'银川',lng:106.23,lat:38.49,pop:289,c:'三线'},
+    {name:'西宁',lng:101.78,lat:36.62,pop:247,c:'三线'},{name:'拉萨',lng:91.10,lat:29.65,pop:90,c:'三线'},
+    {name:'海口',lng:110.20,lat:20.04,pop:300,c:'三线'},
+  ].map(c=>({type:'Feature',properties:{name:c.name,pop:c.pop,cat:c.c},geometry:{type:'Point',coordinates:[c.lng,c.lat]}})),
+};
+
+/* ============================================================
+   4. 地图初始化
+   ============================================================ */
+const map = new maplibregl.Map({
+  container: 'map',
+  style: STYLE_VERSATILES,
+  center: BEIJING,
+  zoom: 4.5,
+  pitch: 0,
+  bearing: 0,
+  attributionControl: true,
+});
+
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-left');
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+// ─── 错误监听，帮助调试 ───
+map.on('error', (e) => {
+  console.error('❌ MapLibre 错误:', e.error?.message || e.error);
+  // 在地图上显示错误
+  if (e.error && e.error.status === 404) {
+    console.warn('⚠️ 瓦片资源 404 — 检查 tile URL 或 maxzoom 是否超出范围');
+  }
+});
+
+// ─── 底图源数据加载成功确认 ───
+map.on('load', () => {
+  console.log('✅ MapLibre 地图加载完成');
+
+  // 检测底图数据是否正常加载
+  const src = map.getSource(SRC);
+  if (src) {
+    console.log('✅ 矢量瓦片源已就绪:', SRC);
+    document.getElementById('status-versatiles').className = 'status-dot ok';
+  } else {
+    console.warn('⚠️ 矢量瓦片源未找到 — 尝试回退');
+    document.getElementById('status-versatiles').className = 'status-dot err';
+  }
+
+  initAllLayers();
+});
+
+/* ============================================================
+   5. 自定义图层初始化
+   ============================================================ */
+let currentColorScheme = 'blues';
+
+function getRadiusExpr() {
+  return ['interpolate',['linear'],['get','pop'],50,4,500,8,1000,14,2000,21,3300,28];
+}
+
+function initAllLayers() {
+  // ─── cities source ───
+  if (map.getSource('cities-src')) {
+    map.removeLayer('cities-circle');
+    map.removeLayer('cities-label');
+    map.removeLayer('clusters-circle');
+    map.removeLayer('clusters-count');
+    map.removeSource('cities-src');
+  }
+
+  map.addSource('cities-src', {
+    type: 'geojson',
+    data: CITIES_DATA,
+    cluster: clusterEnabled,
+    clusterRadius: 50,
+    clusterMaxZoom: 14,
+    clusterMinPoints: 2,
+  });
+
+  // 非聚合圆
+  map.addLayer({
+    id: 'cities-circle',
+    type: 'circle',
+    source: 'cities-src',
+    filter: clusterEnabled ? ['!',['has','point_count']] : ['>=','pop',0],
+    paint: {
+      'circle-radius': getRadiusExpr(),
+      'circle-color': COLOR_SCHEMES[currentColorScheme].ramp,
+      'circle-opacity': 0.72,
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
+    },
+  });
+
+  // 城市名
+  map.addLayer({
+    id: 'cities-label',
+    type: 'symbol',
+    source: 'cities-src',
+    filter: clusterEnabled ? ['!',['has','point_count']] : ['>=','pop',0],
+    layout: {
+      'text-field': ['get','name'],
+      'text-size': 10,
+      'text-offset': [0, -1.6],
+      'text-font': ['Noto Sans Regular'],
+    },
+    paint: {
+      'text-color': '#333',
+      'text-halo-color': '#fff',
+      'text-halo-width': 1.2,
+      'text-opacity': 0.8,
+    },
+  });
+
+  // 聚合圆（始终创建，通过 visibility 控制）
+  map.addLayer({
+    id: 'clusters-circle',
+    type: 'circle',
+    source: 'cities-src',
+    filter: ['has','point_count'],
+    paint: {
+      'circle-color': ['step',['get','point_count'],'#51bbd6',10,'#f1f075',30,'#f28cb1',50,'#e55e5e'],
+      'circle-radius': ['step',['get','point_count'],16,5,22,15,30,30,38],
+      'circle-opacity': 0.84,
+      'circle-stroke-color': '#fff',
+      'circle-stroke-width': 2,
+    },
+    layout: { visibility: clusterEnabled ? 'visible' : 'none' },
+  });
+
+  // 聚合计数
+  map.addLayer({
+    id: 'clusters-count',
+    type: 'symbol',
+    source: 'cities-src',
+    filter: ['has','point_count'],
+    layout: {
+      'text-field': '{point_count}',
+      'text-size': 12,
+      'text-font': ['Noto Sans Regular'],
+      visibility: clusterEnabled ? 'visible' : 'none',
+    },
+    paint: {
+      'text-color': '#333',
+      'text-halo-color': '#fff',
+      'text-halo-width': 1,
+    },
+  });
+
+  // ─── 3D 建筑 fill-extrusion（默认隐藏） ───
+  if (map.getLayer('buildings-3d')) {
+    map.removeLayer('buildings-3d');
+  }
+
+  map.addLayer({
+    id: 'buildings-3d',
+    type: 'fill-extrusion',
+    source: SRC,
+    'source-layer': 'buildings',   // ✅ 正确图层名
+    filter: ['!=',['get','building'],'undefined'],
+    paint: {
+      'fill-extrusion-color': [
+        'interpolate',['linear'],['fill-extrusion-height'],
+        0,'#e8e4df', 30,'#d4c8b8', 100,'#b8a898', 300,'#8c7c6c',
+      ],
+      'fill-extrusion-height': [
+        'coalesce',
+        ['to-number',['get','height']],
+        ['*',['to-number',['coalesce',['get','building:levels'],1]],3.5],
+        8,
+      ],
+      'fill-extrusion-base-height': ['coalesce',['to-number',['get','min_height']],0],
+      'fill-extrusion-opacity': 0.85,
+    },
+    layout: { visibility: buildings3DEnabled ? 'visible' : 'none' },
+  });
+
+  // ─── 交互事件（仅绑定一次） ───
+  bindEventsOnce();
+
+  console.log('✅ 自定义图层初始化完成 (cluster=' + clusterEnabled + ', 3D=' + buildings3DEnabled + ')');
+}
+
+/* ============================================================
+   6. 事件绑定（仅执行一次）
+   ============================================================ */
+let eventsBound = false;
+
+function bindEventsOnce() {
+  if (eventsBound) return;
+  eventsBound = true;
+
+  // 聚合点击展开
+  map.on('click', 'clusters-circle', (e) => {
+    const props = e.features[0]?.properties;
+    if (!props?.cluster_id) return;
+    map.getSource('cities-src').getClusterExpansionZoom(props.cluster_id, (err, zoom) => {
+      if (err) return;
+      map.easeTo({ center: e.features[0].geometry.coordinates, zoom: zoom + 1, duration: 800 });
+    });
+  });
+
+  // 城市圆点击 Popup
+  map.on('click', 'cities-circle', (e) => {
+    const p = e.features[0].properties;
+    const coords = e.features[0].geometry.coordinates.slice();
+    new maplibregl.Popup({ offset:[0,-16] })
+      .setLngLat(coords)
+      .setHTML(`<div style="min-width:140px"><h3 style="margin:0 0 4px;font-size:14px">${p.name}</h3><p style="margin:0;font-size:12px;color:#555">人口 <b>${p.pop}</b> 万人 &nbsp;|&nbsp; ${p.cat}</p></div>`)
+      .addTo(map);
+  });
+
+  // 光标
+  map.on('mouseenter', 'clusters-circle', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'clusters-circle', () => { map.getCanvas().style.cursor = ''; });
+  map.on('mouseenter', 'cities-circle', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'cities-circle', () => { map.getCanvas().style.cursor = ''; });
+
+  console.log('🔗 交互事件已绑定');
+}
+
+/* ============================================================
+   7. 样式切换器
+   ============================================================ */
+let currentStyleKey = 'versatiles';
+
+function switchBaseStyle(styleKey) {
+  if (currentStyleKey === styleKey) return;
+  currentStyleKey = styleKey;
+
+  const entry = STYLE_REGISTRY[styleKey];
+  if (!entry) return;
+
+  // 保存当前状态
+  const was3D = buildings3DEnabled;
+  const wasCluster = clusterEnabled;
+
+  map.setStyle(entry.style, { diff: false });
+
+  map.once('style.load', () => {
+    initAllLayers();
+
+    if (was3D) {
+      map.setLayoutProperty('buildings-3d', 'visibility', 'visible');
+      map.easeTo({ pitch: 55, duration: 800 });
+    }
+    if (wasCluster) {
+      map.setLayoutProperty('clusters-circle', 'visibility', 'visible');
+      map.setLayoutProperty('clusters-count', 'visibility', 'visible');
+    }
+
+    console.log(`🎨 底图已切换: ${entry.label}`);
+  });
+
+  // UI
+  document.querySelectorAll('#style-panel [data-style]').forEach(b => b.classList.remove('active'));
+  document.querySelector(`[data-style="${styleKey}"]`)?.classList.add('active');
+}
+
+function switchColorScheme(key) {
+  if (currentColorScheme === key) return;
+  currentColorScheme = key;
+  if (map.getLayer('cities-circle')) {
+    map.setPaintProperty('cities-circle', 'circle-color', COLOR_SCHEMES[key].ramp);
+  }
+  document.querySelectorAll('#style-panel [data-color]').forEach(b => b.classList.remove('active'));
+  document.querySelector(`[data-color="${key}"]`)?.classList.add('active');
+  console.log(`🎨 配色切换: ${COLOR_SCHEMES[key].name}`);
+}
+
+document.querySelectorAll('#style-panel [data-style]').forEach(b => b.addEventListener('click', () => switchBaseStyle(b.dataset.style)));
+document.querySelectorAll('#style-panel [data-color]').forEach(b => b.addEventListener('click', () => switchColorScheme(b.dataset.color)));
+
+/* ============================================================
+   8. 点聚合开关
+   ============================================================ */
+let clusterEnabled = false;
+
+function toggleCluster() {
+  clusterEnabled = !clusterEnabled;
+  document.getElementById('btn-cluster').classList.toggle('active', clusterEnabled);
+
+  // 最简单的方式：重建 source 和图层
+  if (map.getSource('cities-src')) {
+    map.removeLayer('cities-circle');
+    map.removeLayer('cities-label');
+    map.removeLayer('clusters-circle');
+    map.removeLayer('clusters-count');
+    map.removeSource('cities-src');
+  }
+
+  map.addSource('cities-src', {
+    type: 'geojson',
+    data: CITIES_DATA,
+    cluster: clusterEnabled,
+    clusterRadius: 50,
+    clusterMaxZoom: 14,
+    clusterMinPoints: 2,
+  });
+
+  // 非聚合圆
+  map.addLayer({
+    id: 'cities-circle', type: 'circle', source: 'cities-src',
+    filter: clusterEnabled ? ['!',['has','point_count']] : ['>=','pop',0],
+    paint: {
+      'circle-radius': getRadiusExpr(),
+      'circle-color': COLOR_SCHEMES[currentColorScheme].ramp,
+      'circle-opacity': 0.72,
+      'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
+    },
+  });
+
+  // 城市名
+  map.addLayer({
+    id: 'cities-label', type: 'symbol', source: 'cities-src',
+    filter: clusterEnabled ? ['!',['has','point_count']] : ['>=','pop',0],
+    layout: { 'text-field': ['get','name'], 'text-size': 10, 'text-offset': [0,-1.6], 'text-font': ['Noto Sans Regular'] },
+    paint: { 'text-color': '#333', 'text-halo-color': '#fff', 'text-halo-width': 1.2, 'text-opacity': 0.8 },
+  });
+
+  // 聚合圆
+  map.addLayer({
+    id: 'clusters-circle', type: 'circle', source: 'cities-src',
+    filter: ['has','point_count'],
+    paint: {
+      'circle-color': ['step',['get','point_count'],'#51bbd6',10,'#f1f075',30,'#f28cb1',50,'#e55e5e'],
+      'circle-radius': ['step',['get','point_count'],16,5,22,15,30,30,38],
+      'circle-opacity': 0.84, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
+    },
+    layout: { visibility: clusterEnabled ? 'visible' : 'none' },
+  });
+
+  // 聚合计数
+  map.addLayer({
+    id: 'clusters-count', type: 'symbol', source: 'cities-src',
+    filter: ['has','point_count'],
+    layout: { 'text-field': '{point_count}', 'text-size': 12, 'text-font': ['Noto Sans Regular'], visibility: clusterEnabled ? 'visible' : 'none' },
+    paint: { 'text-color': '#333', 'text-halo-color': '#fff', 'text-halo-width': 1 },
+  });
+
+  console.log('🔵 点聚合:', clusterEnabled ? '开启' : '关闭');
+}
+
+document.getElementById('btn-cluster').addEventListener('click', toggleCluster);
+
+/* ============================================================
+   9. 3D 建筑 fill-extrusion
+   ============================================================ */
+let buildings3DEnabled = false;
+
+function toggle3D() {
+  buildings3DEnabled = !buildings3DEnabled;
+  document.getElementById('btn-3d').classList.toggle('active', buildings3DEnabled);
+
+  const layerExists = map.getLayer('buildings-3d');
+  if (layerExists) {
+    map.setLayoutProperty('buildings-3d', 'visibility', buildings3DEnabled ? 'visible' : 'none');
+  }
+
+  map.easeTo({
+    pitch: buildings3DEnabled ? 55 : 0,
+    bearing: buildings3DEnabled ? 15 : 0,
+    zoom: buildings3DEnabled ? Math.max(map.getZoom(), 13) : map.getZoom(),
+    duration: 1500,
+  });
+
+  if (buildings3DEnabled) {
+    const n = document.getElementById('notice-3d');
+    n.classList.add('show');
+    setTimeout(() => n.classList.remove('show'), 3000);
+  }
+
+  console.log('🏗️ 3D 建筑:', buildings3DEnabled ? '开启 (fill-extrusion height: coalesce(height, levels×3.5, 8))' : '关闭');
+}
+
+document.getElementById('btn-3d').addEventListener('click', toggle3D);
+
+/* ============================================================
+   10. 辅助工具
+   ============================================================ */
+document.getElementById('btn-reset').addEventListener('click', () => {
+  map.easeTo({ bearing: 0, pitch: 0, duration: 600 });
+  if (buildings3DEnabled) toggle3D();
+});
+
+document.getElementById('btn-fullscreen').addEventListener('click', () => {
+  document.fullscreenElement ? document.exitFullscreen() : document.body.requestFullscreen().catch(()=>{});
+});
+
+// 面板折叠
+let panelVisible = true;
+document.getElementById('toggle-panel').addEventListener('click', () => {
+  panelVisible = !panelVisible;
+  const p = document.getElementById('style-panel');
+  const t = document.getElementById('toggle-panel');
+  if (panelVisible) { p.classList.remove('collapsed'); t.classList.remove('moved'); }
+  else { p.classList.add('collapsed'); t.classList.add('moved'); }
+});
+
+// 坐标信息
+const lngT = document.getElementById('lng-txt'), latT = document.getElementById('lat-txt');
+const zoomT = document.getElementById('zoom-txt'), pitchT = document.getElementById('pitch-txt');
+map.on('mousemove', e => { lngT.textContent = e.lngLat.lng.toFixed(6); latT.textContent = e.lngLat.lat.toFixed(6); });
+map.on('zoom', () => { zoomT.textContent = 'Z ' + map.getZoom().toFixed(1); });
+map.on('pitch', () => {
+  const p = map.getPitch();
+  pitchT.textContent = '倾斜 ' + p.toFixed(0) + '°';
+  pitchT.style.background = p > 20 ? '#e67e22' : '#1a73e8';
+});
+
+// 初始化坐标
+const ic = map.getCenter();
+lngT.textContent = ic.lng.toFixed(6); latT.textContent = ic.lat.toFixed(6);
+
+/* ============================================================
+   11. 快捷键
+   ============================================================ */
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === '3') toggle3D();
+  if (e.key === 'c' || e.key === 'C') toggleCluster();
+  if (e.key === 'r' || e.key === 'R') { map.easeTo({bearing:0,pitch:0,duration:600}); if(buildings3DEnabled)toggle3D(); }
+});
+
+/* ============================================================
+   12. 启动日志
+   ============================================================ */
+console.log(`
+╔══════════════════════════════════════╗
+║  🗺️  MapLibre GL JS               ║
+║  矢量瓦片 · 数据驱动 · 聚合 · 3D  ║
+╠══════════════════════════════════════╣
+║  底图: VersaTiles OSM Vector Tiles ║
+║  图层: ocean/land/buildings/...    ║
+║  [C] 点聚合  [3] 3D建筑  [R] 重置 ║
+╚══════════════════════════════════════╝
+`);
+</script>
+
+</body>
+</html>
